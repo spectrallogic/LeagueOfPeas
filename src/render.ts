@@ -73,6 +73,7 @@ export interface FrameModel {
   inspect: string;
   oppName: string;
   joinAuto: boolean;
+  waiting: boolean;
 }
 
 export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -199,7 +200,8 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     ctx.translate(Math.sin(m.now * 40) * mag, Math.cos(m.now * 35) * mag);
   }
   drawText(ctx, clock(sim), VW / 2, 8, 2, sim.phase === 'ot' ? '#ff5d73' : '#f4fff6', 'center');
-  drawText(ctx, m.oppName, 70, 8, 1, '#8fb89a');
+  drawText(ctx, m.oppName, 70, 6, 1, '#8fb89a');
+  drawText(ctx, sim.elixir[m.me === 0 ? 1 : 0].toFixed(0), 118, 18, 1, '#c77dff');
   crowns(ctx, 8, 22, sim.crowns(m.me === 0 ? 1 : 0));
   crowns(ctx, 300, 22, sim.crowns(m.me));
   button(ctx, MATCH.leave, 'EXIT', 'ghost', 1);
@@ -327,6 +329,7 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
   if (m.caption) {
     drawText(ctx, m.caption, VW / 2, 250, 4, '#ffc857', 'center');
   }
+  if (m.waiting) drawText(ctx, 'SYNCING', VW / 2, 300, 2, '#ffc857', 'center');
   if (sim.phase === 'countdown') {
     const n = Math.ceil(sim.countdown);
     drawText(ctx, n > 0 ? String(n) : 'GO', VW / 2, 280, 8, '#f4fff6', 'center');

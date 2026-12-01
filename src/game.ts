@@ -1,6 +1,7 @@
 import './ai';
 import QRCode from 'qrcode';
 import { CARDS, CARD_LIST, PRESETS, sanitizeDeck, type CardId } from './cards';
+import { textWidth } from './font';
 import { AudioBus } from './audio';
 import {
   ARENA,
@@ -12,8 +13,8 @@ import {
   LOBBY,
   MATCH,
   TITLE,
-  VW,
   VH,
+  VW,
   deckCell,
   handSlot,
   hit,
@@ -78,6 +79,8 @@ export class Game {
   last = performance.now();
   hiddenTimer = 0;
   pointer = -1;
+  recent: { t: number; h: number }[] = [];
+  netWait = 0;
 
   constructor() {
     this.muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -113,8 +116,9 @@ export class Game {
     if (this.session && this.sim && this.sim.phase !== 'end') {
       const res = this.session.update(dt);
       this.consume(res.events);
-      if (res.waiting && this.session.sim.tick > 5) this.status = 'Waiting for the other pea...';
+      this.netWait = res.waiting ? this.netWait + dt : 0;
     } else if (this.sim && this.mode === 'ai' && this.sim.phase !== 'end') {
+      this.netWait = 0;
       this.acc += dt;
       let guard = 0;
       while (this.acc >= DT && guard++ < 5) {
@@ -136,6 +140,10 @@ export class Game {
       b.y -= 12 * dt;
     }
     this.bubbles = this.bubbles.filter((b) => b.life > 0);
+    if (this.sim && this.recent.at(-1)?.t !== this.sim.tick) {
+      this.recent.push({ t: this.sim.tick, h: this.sim.hash() });
+      if (this.recent.length > 40) this.recent.shift();
+    }
     if (now > this.toastUntil) this.toast = '';
     if (now > this.inspectUntil) this.inspect = '';
     if (now > this.captionUntil) {
@@ -174,6 +182,7 @@ export class Game {
       inspect: this.inspect,
       oppName: this.oppName,
       joinAuto: this.joinAuto,
+      waiting: this.netWait > 0.45,
     });
   }
 
@@ -527,6 +536,7 @@ export class Game {
     const pending = this.inbox.splice(0);
     for (const msg of pending) this.session.onMsg(msg);
     this.screen = 'match';
+    this.status = '';
     this.say('GET READY');
   }
 
@@ -687,7 +697,11 @@ export class Game {
 
   private bubble(x: number, y: number, text: string) {
     const p = flip(x, y, this.me);
-    this.bubbles.push({ x: ARENA.x + p.x, y: ARENA.y + p.y - 30, text: text.toUpperCase(), life: 1.5 });
+    const label = text.toUpperCase();
+    const half = textWidth(label, 1) / 2;
+    const sx = Math.max(6 + half, Math.min(VW - 6 - half, ARENA.x + p.x));
+    const sy = Math.max(52, Math.min(620, ARENA.y + p.y - 28));
+    this.bubbles.push({ x: sx, y: sy, text: label, life: 1.5 });
   }
 
   async copyLink() {
@@ -719,6 +733,8 @@ export class Game {
       screen: this.screen,
       tick: sim?.tick ?? -1,
       phase: sim?.phase ?? '',
+      hash: sim?.hash() ?? 0,
+      recent: this.recent,
       roomCode: this.roomId,
       roomPretty: this.roomPretty,
       qrReady: !!this.qr?.complete,

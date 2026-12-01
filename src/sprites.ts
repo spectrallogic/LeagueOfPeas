@@ -70,6 +70,16 @@ function paint(p: Pen, card: CardId, team: string, step: number, attack: boolean
   if (card === 'rook') return paintRook(p, team, step, dir);
   if (card === 'knight') return paintKnight(p, team, step, dir);
   if (card === 'podlings') return paintPod(p, team, step);
+  if (card === 'meteor') {
+    p.blob(0, -1, 8, INK);
+    p.blob(-1, -2, 7, '#3c096c');
+    p.blob(-2, -3, 4, '#c77dff');
+    p.dot(-4, -4, CREAM);
+    p.rect(-10, 2, 5, 2, GOLD);
+    p.rect(6, 5, 4, 2, '#e63946');
+    p.rect(-6, 6, 3, 2, P2);
+    return;
+  }
   const r = card === 'tank' ? 8 : 6;
   const cy = card === 'tank' ? -2 : -3;
   legs(p, step, card === 'tank' ? 5 : 3);
