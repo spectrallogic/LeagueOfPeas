@@ -10,7 +10,7 @@ That address goes live after this branch is merged to `main` and GitHub Pages (s
 
 1. Open the site in Chrome on an Android phone. Portrait works best. The first tap turns the sound on.
 2. **Battle CPU** for a match against the AI. **Deck** swaps peas (tap a card to cycle 0, 1, or 2 copies; you need exactly 8).
-3. **Create Match** shows a room code, a QR code, and a share link. The other phone scans the code or opens the link. Same Wi-Fi is the reliable way.
+3. **Create Match** shows a room code, a QR code, and a share link. The other phone scans the code, opens the link, or types the five characters (the dash is optional). Leave the host phone on that screen.
 4. Drag a card onto your half of the garden. Elixir refills on its own. A hand of four cycles.
 5. Drop a unit card onto an identical friendly pea, or stack two copies in hand, to merge a stronger tier-2 pea.
 6. Destroy more towers than the other garden, or the king. Regulation is three minutes. A tie goes to sudden-death overtime with faster elixir.
@@ -55,6 +55,6 @@ VITE_BASE=/LeagueOfPeas/ npm run build
 
 ## Multiplayer limits
 
-Peers use PeerJS (`0.peerjs.com`) plus Google and Cloudflare STUN. There is no TURN relay. Phones on the same Wi-Fi almost always connect. Some mobile networks and strict NATs never open a peer-to-peer path; the game says so instead of hanging forever. A dropped call shows a disconnect panel. The rematch button starts another round on the same call.
+Peers use PeerJS (`0.peerjs.com`) with Google STUN and the Open Relay TURN servers on ports 80 and 443, including `turns:443?transport=tcp`, so two phones can meet across cellular NAT. A join that cannot reach the host stops after about 15 seconds with the PeerJS error and a Retry button, instead of spinning forever. If the host phone sleeps, it reconnects to the broker and keeps the same room code. A dropped call still shows a disconnect panel. The rematch button starts another round on the same call.
 
 Both phones run the same deterministic simulation. Commands are applied a few ticks later so neither side has a host advantage, and the host sends a snapshot if the two gardens drift.

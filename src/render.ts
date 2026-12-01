@@ -73,6 +73,7 @@ export interface FrameModel {
   inspect: string;
   oppName: string;
   joinAuto: boolean;
+  joinFailed: boolean;
   waiting: boolean;
 }
 
@@ -182,13 +183,14 @@ function drawJoin(ctx: CanvasRenderingContext2D, m: FrameModel) {
   ctx.drawImage(spr, 155, 140, 80, 90);
   if (m.joinAuto) {
     drawText(ctx, m.roomPretty, VW / 2, 250, 4, '#f4fff6', 'center');
-    wrap(ctx, m.status, 40, 320, 310, 2, '#d8ffe6');
+    wrap(ctx, m.status, 36, 320, 318, 2, m.joinFailed ? '#ffb3c1' : '#d8ffe6');
+    if (m.joinFailed) button(ctx, JOIN.retry, 'RETRY', 'go');
   } else {
     drawText(ctx, 'ROOM CODE', VW / 2, 260, 2, '#b7e4c7', 'center');
     panel(ctx, JOIN.field, '#0d1b12', '#ffc857');
     button(ctx, JOIN.go, 'JOIN', 'go');
   }
-  button(ctx, m.joinAuto ? { x: 40, y: 460, w: 310, h: 44 } : JOIN.cancel, 'CANCEL', 'ghost');
+  button(ctx, m.joinAuto ? JOIN.cancelBusy : JOIN.cancel, 'CANCEL', 'ghost');
 }
 
 function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {

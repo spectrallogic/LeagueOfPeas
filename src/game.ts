@@ -19,7 +19,8 @@ import {
   handSlot,
   hit,
 } from './layout';
-import { PeaLink, makeRoomId, normalizeRoom, prettyCode, roomUrl } from './net';
+import { PeaLink } from './net';
+import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode, roomUrl } from './room';
 import { render, type Bubble, type DragState, type Particle } from './render';
 import { DT, Sim, type Cmd, type GameEvent } from './sim';
 import { Session, type NetMsg } from './session';
@@ -73,6 +74,7 @@ export class Game {
   inspect = '';
   inspectUntil = 0;
   joinAuto = false;
+  joinFailed = false;
   oppName = 'CPU';
   deck0: CardId[] = [];
   deck1: CardId[] = [];
@@ -100,6 +102,7 @@ export class Game {
       if (!(document.hidden && this.mode === 'ai')) this.update(dt);
       requestAnimationFrame(loop);
     };
+    this.update(0);
     requestAnimationFrame(loop);
     this.hiddenTimer = window.setInterval(() => {
       if (document.hidden && this.mode === 'mp' && this.session) {
@@ -182,6 +185,7 @@ export class Game {
       inspect: this.inspect,
       oppName: this.oppName,
       joinAuto: this.joinAuto,
+      joinFailed: this.joinFailed,
       waiting: this.netWait > 0.45,
     });
   }
@@ -273,7 +277,8 @@ export class Game {
       return;
     }
     if (this.screen === 'join') {
-      if (hit(JOIN.cancel, x, y) || (this.joinAuto && hit({ x: 40, y: 460, w: 310, h: 44 }, x, y))) this.leaveToMenu();
+      if (hit(this.joinAuto ? JOIN.cancelBusy : JOIN.cancel, x, y)) this.leaveToMenu();
+      else if (this.joinFailed && hit(JOIN.retry, x, y)) void this.join(this.roomId);
       return;
     }
     if (this.screen === 'match') {
@@ -422,13 +427,21 @@ export class Game {
     const link = new PeaLink();
     this.link = link;
     this.wire(link);
+    link.onBroker = () => {
+      if (this.screen === 'lobby' && this.roomId) this.status = 'Waiting for the other pea.';
+    };
     try {
-      const id = await link.host(makeRoomId());
+      const requested = makeRoomId();
+      const opened = normalizeRoom(await link.host(requested));
       if (this.link !== link) return;
-      this.roomId = id;
-      this.roomPretty = prettyCode(id);
-      this.shareUrl = roomUrl(id);
-      this.status = 'Waiting for the other pea. Same Wi-Fi is the easy way.';
+      if (opened !== requested) {
+        this.status = 'The broker registered a different room. Tap cancel and create again.';
+        return;
+      }
+      this.roomId = opened;
+      this.roomPretty = prettyCode(opened);
+      this.shareUrl = roomUrl(opened);
+      this.status = 'Waiting for the other pea.';
       const url = await QRCode.toDataURL(this.shareUrl, {
         margin: 1,
         width: 280,
@@ -446,17 +459,20 @@ export class Game {
   openJoin(auto: boolean, code = '') {
     this.teardownNet();
     this.joinAuto = auto;
-    this.roomId = code;
-    this.roomPretty = code ? prettyCode(code) : '';
+    this.joinFailed = false;
+    this.roomId = normalizeRoom(code);
+    this.roomPretty = code ? prettyCode(this.roomId) : '';
     this.screen = 'join';
-    this.status = auto ? 'Connecting...' : '';
+    this.status = auto ? 'Connecting to the host...' : '';
     if (auto && code) void this.join(code);
   }
 
   async join(raw: string) {
     const id = normalizeRoom(raw);
-    if (id.length < 8) {
-      this.ping('Enter the full room code');
+    if (!isCompleteRoom(id)) {
+      this.joinFailed = true;
+      this.joinAuto = true;
+      this.status = 'Enter the five characters from the host screen. The dash is optional.';
       return;
     }
     if (this.deck.length !== 8) {
@@ -467,8 +483,11 @@ export class Game {
     this.roomPretty = prettyCode(id);
     this.status = 'Connecting to the host...';
     this.joinAuto = true;
+    this.joinFailed = false;
+    const previous = this.link;
     const link = new PeaLink();
     this.link = link;
+    previous?.destroy();
     this.wire(link);
     try {
       await link.join(id);
@@ -476,8 +495,12 @@ export class Game {
       link.send({ t: 'hello', v: 1, deck: this.deck });
       this.status = 'Connected. Shuffling the pods...';
     } catch (err) {
-      this.status = err instanceof Error ? err.message : 'Join failed.';
-      this.joinAuto = false;
+      if (this.link !== link) return;
+      link.destroy();
+      if (this.link === link) this.link = null;
+      this.status = explainPeerError(err);
+      this.joinAuto = true;
+      this.joinFailed = true;
     }
   }
 
@@ -574,6 +597,8 @@ export class Game {
   private leaveToMenu() {
     this.link?.send({ t: 'bye' });
     this.teardownNet();
+    this.joinAuto = false;
+    this.joinFailed = false;
     this.sim = null;
     this.session = null;
     this.screen = 'title';
