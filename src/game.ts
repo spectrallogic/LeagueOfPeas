@@ -1,0 +1,757 @@
+import './ai';
+import QRCode from 'qrcode';
+import { CARDS, CARD_LIST, PRESETS, sanitizeDeck, type CardId } from './cards';
+import { textWidth } from './font';
+import { AudioBus } from './audio';
+import {
+  ARENA,
+  CONFIRM,
+  DECK,
+  END,
+  HELP,
+  JOIN,
+  LOBBY,
+  MATCH,
+  TITLE,
+  VH,
+  VW,
+  deckCell,
+  handSlot,
+  hit,
+} from './layout';
+import { PeaLink, makeRoomId, normalizeRoom, prettyCode, roomUrl } from './net';
+import { render, type Bubble, type DragState, type Particle } from './render';
+import { DT, Sim, type Cmd, type GameEvent } from './sim';
+import { Session, type NetMsg } from './session';
+import { flip, nearestLegal, type PlayerId } from './world';
+
+const DECK_KEY = 'lop-deck';
+const MUTE_KEY = 'lop-mute';
+
+interface Drag {
+  slot: number;
+  x: number;
+  y: number;
+  moved: boolean;
+}
+
+export class Game {
+  screen: 'title' | 'help' | 'deck' | 'lobby' | 'join' | 'match' = 'title';
+  helpPage = 0;
+  deck: CardId[];
+  focus: CardId = 'soldier';
+  muted: boolean;
+  audio = new AudioBus();
+  sim: Sim | null = null;
+  session: Session | null = null;
+  link: PeaLink | null = null;
+  me: PlayerId = 0;
+  mode: 'ai' | 'mp' = 'ai';
+  acc = 0;
+  localCmds: { owner: PlayerId; cmd: Cmd }[] = [];
+  inbox: NetMsg[] = [];
+  drag: Drag | null = null;
+  dragModel: DragState | null = null;
+  particles: Particle[] = [];
+  bubbles: Bubble[] = [];
+  shake = 0;
+  toast = '';
+  toastUntil = 0;
+  caption = '';
+  captionUntil = 0;
+  captionQ: string[] = [];
+  roomId = '';
+  roomPretty = '';
+  shareUrl = '';
+  qr: HTMLImageElement | null = null;
+  status = '';
+  confirmLeave = false;
+  disconnected = false;
+  rematchSelf = false;
+  rematchOpp = false;
+  rematchWait = false;
+  inspect = '';
+  inspectUntil = 0;
+  joinAuto = false;
+  oppName = 'CPU';
+  deck0: CardId[] = [];
+  deck1: CardId[] = [];
+  last = performance.now();
+  hiddenTimer = 0;
+  pointer = -1;
+  recent: { t: number; h: number }[] = [];
+  netWait = 0;
+
+  constructor() {
+    this.muted = localStorage.getItem(MUTE_KEY) === '1';
+    this.audio.setMuted(this.muted);
+    try {
+      this.deck = sanitizeDeck(JSON.parse(localStorage.getItem(DECK_KEY) || 'null'));
+    } catch {
+      this.deck = sanitizeDeck(null);
+    }
+    this.focus = this.deck[0] ?? 'soldier';
+  }
+
+  start() {
+    const loop = (t: number) => {
+      const dt = Math.min(0.05, (t - this.last) / 1000);
+      this.last = t;
+      if (!(document.hidden && this.mode === 'ai')) this.update(dt);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    this.hiddenTimer = window.setInterval(() => {
+      if (document.hidden && this.mode === 'mp' && this.session) {
+        const now = performance.now();
+        const dt = Math.min(0.25, (now - this.last) / 1000);
+        this.last = now;
+        this.update(dt);
+      }
+    }, 100);
+  }
+
+  update(dt: number) {
+    const now = performance.now() / 1000;
+    if (this.session && this.sim && this.sim.phase !== 'end') {
+      const res = this.session.update(dt);
+      this.consume(res.events);
+      this.netWait = res.waiting ? this.netWait + dt : 0;
+    } else if (this.sim && this.mode === 'ai' && this.sim.phase !== 'end') {
+      this.netWait = 0;
+      this.acc += dt;
+      let guard = 0;
+      while (this.acc >= DT && guard++ < 5) {
+        const cmds = this.localCmds.splice(0);
+        this.consume(this.sim.step(cmds));
+        this.acc -= DT;
+      }
+    }
+    this.shake *= Math.pow(0.05, dt);
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.vy += p.g * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+    for (const b of this.bubbles) {
+      b.life -= dt;
+      b.y -= 12 * dt;
+    }
+    this.bubbles = this.bubbles.filter((b) => b.life > 0);
+    if (this.sim && this.recent.at(-1)?.t !== this.sim.tick) {
+      this.recent.push({ t: this.sim.tick, h: this.sim.hash() });
+      if (this.recent.length > 40) this.recent.shift();
+    }
+    if (now > this.toastUntil) this.toast = '';
+    if (now > this.inspectUntil) this.inspect = '';
+    if (now > this.captionUntil) {
+      this.caption = this.captionQ.shift() ?? '';
+      if (this.caption) this.captionUntil = now + 1.35;
+    }
+    this.publish();
+  }
+
+  draw(ctx: CanvasRenderingContext2D) {
+    const sim = this.sim;
+    const alpha = this.session ? Math.min(1, this.session.acc / DT) : Math.min(1, this.acc / DT);
+    render(ctx, {
+      now: performance.now() / 1000,
+      screen: this.screen,
+      muted: this.muted,
+      deck: this.deck,
+      focus: this.focus,
+      helpPage: this.helpPage,
+      sim,
+      me: this.me,
+      mode: this.mode,
+      alpha,
+      drag: this.dragModel,
+      qr: this.qr,
+      roomPretty: this.roomPretty,
+      status: this.status,
+      toast: this.toast,
+      caption: this.caption,
+      particles: this.particles,
+      bubbles: this.bubbles,
+      shake: this.shake,
+      confirmLeave: this.confirmLeave,
+      rematchWait: this.rematchWait,
+      disconnected: this.disconnected,
+      inspect: this.inspect,
+      oppName: this.oppName,
+      joinAuto: this.joinAuto,
+      waiting: this.netWait > 0.45,
+    });
+  }
+
+  pointerDown(x: number, y: number, id: number) {
+    this.audio.unlock();
+    if (this.pointer !== -1) return;
+    this.pointer = id;
+    if (this.screen === 'match' && this.sim && !this.confirmLeave && this.sim.phase !== 'end' && !this.disconnected) {
+      for (let i = 0; i < 4; i++) {
+        if (hit(handSlot(i), x, y)) {
+          this.drag = { slot: i, x, y, moved: false };
+          return;
+        }
+      }
+    }
+  }
+
+  pointerMove(x: number, y: number) {
+    if (!this.drag || !this.sim) return;
+    if (Math.hypot(x - this.drag.x, y - this.drag.y) > 8) this.drag.moved = true;
+    this.drag.x = x;
+    this.drag.y = y;
+    const card = this.sim.hands[this.me][this.drag.slot];
+    const legal = this.previewLegal(card.card, card.tier, x, y);
+    this.dragModel = { card: card.card, tier: card.tier, x, y, legal };
+  }
+
+  pointerUp(x: number, y: number) {
+    this.pointer = -1;
+    const drag = this.drag;
+    this.drag = null;
+    this.dragModel = null;
+    if (drag?.moved && this.sim) {
+      this.drop(drag.slot, x, y);
+      return;
+    }
+    this.click(x, y);
+  }
+
+  private click(x: number, y: number) {
+    if (hit(this.screen === 'match' ? MATCH.mute : TITLE.mute, x, y) && (this.screen === 'title' || this.screen === 'match')) {
+      this.toggleMute();
+      return;
+    }
+    if (this.screen === 'title') {
+      if (hit(TITLE.battle, x, y)) this.startAi();
+      else if (hit(TITLE.host, x, y)) void this.createMatch();
+      else if (hit(TITLE.join, x, y)) this.openJoin(false);
+      else if (hit(TITLE.deck, x, y)) this.screen = 'deck';
+      else if (hit(TITLE.help, x, y)) {
+        this.helpPage = 0;
+        this.screen = 'help';
+      } else if (hit(TITLE.mute, x, y)) this.toggleMute();
+      return;
+    }
+    if (this.screen === 'help') {
+      if (hit(HELP.next, x, y)) {
+        if (this.helpPage < 3) this.helpPage++;
+        else this.screen = 'title';
+      } else if (hit(HELP.back, x, y)) this.screen = 'title';
+      return;
+    }
+    if (this.screen === 'deck') {
+      if (hit(DECK.back, x, y)) {
+        if (this.deck.length === 8) this.screen = 'title';
+        else this.ping('Pick exactly 8 peas');
+        return;
+      }
+      PRESETS.forEach((p, i) => {
+        if (hit(DECK.presets[i], x, y)) {
+          this.deck = [...p.deck];
+          this.focus = p.deck[0];
+          this.saveDeck();
+          this.audio.blip();
+        }
+      });
+      CARD_LIST.forEach((id, i) => {
+        if (!hit(deckCell(i), x, y)) return;
+        this.focus = id;
+        this.cycleCard(id);
+      });
+      return;
+    }
+    if (this.screen === 'lobby') {
+      if (hit(LOBBY.copy, x, y)) void this.copyLink();
+      else if (hit(LOBBY.share, x, y)) void this.shareLink();
+      else if (hit(LOBBY.cancel, x, y)) this.leaveToMenu();
+      return;
+    }
+    if (this.screen === 'join') {
+      if (hit(JOIN.cancel, x, y) || (this.joinAuto && hit({ x: 40, y: 460, w: 310, h: 44 }, x, y))) this.leaveToMenu();
+      return;
+    }
+    if (this.screen === 'match') {
+      if (this.confirmLeave) {
+        if (hit(CONFIRM.yes, x, y)) this.leaveToMenu();
+        else if (hit(CONFIRM.no, x, y)) this.confirmLeave = false;
+        return;
+      }
+      if (this.disconnected) {
+        if (hit(END.menu, x, y)) this.leaveToMenu();
+        return;
+      }
+      if (this.sim?.phase === 'end') {
+        if (hit(END.rematch, x, y)) this.requestRematch();
+        else if (hit(END.menu, x, y)) this.leaveToMenu();
+        return;
+      }
+      if (hit(MATCH.leave, x, y)) this.confirmLeave = true;
+      else if (hit(MATCH.mute, x, y)) this.toggleMute();
+      else {
+        for (let i = 0; i < 4; i++) {
+          if (hit(handSlot(i), x, y) && this.sim) {
+            const card = this.sim.hands[this.me][i];
+            this.inspect = `${CARDS[card.card].name}: ${CARDS[card.card].blurb}`;
+            this.inspectUntil = performance.now() / 1000 + 2.4;
+          }
+        }
+      }
+    }
+  }
+
+  private cycleCard(id: CardId) {
+    const copies = this.deck.filter((c) => c === id).length;
+    const next = (copies + 1) % 3;
+    const rest = this.deck.filter((c) => c !== id);
+    if (rest.length + next > 8) {
+      this.ping('Deck is full');
+      return;
+    }
+    this.deck = [...rest, ...Array(next).fill(id)];
+    this.saveDeck();
+    this.audio.blip();
+  }
+
+  private drop(slot: number, x: number, y: number) {
+    const sim = this.sim;
+    if (!sim || (sim.phase !== 'reg' && sim.phase !== 'ot')) {
+      this.ping('Wait for the whistle');
+      return;
+    }
+    const card = sim.hands[this.me][slot];
+    for (let i = 0; i < 4; i++) {
+      if (i !== slot && hit(handSlot(i), x, y)) {
+        const other = sim.hands[this.me][i];
+        if (other.card === card.card && other.tier === 1 && card.tier === 1) {
+          this.issue({ type: 'mergeHand', from: slot, to: i });
+          this.audio.blip();
+          return;
+        }
+      }
+    }
+    if (!hit(ARENA, x, y)) return;
+    const local = { x: x - ARENA.x, y: y - ARENA.y };
+    const simPt = flip(local.x, local.y, this.me);
+    if (card.card !== 'meteor') {
+      for (const u of sim.units) {
+        if (!u.alive || u.owner !== this.me || u.tier !== 1 || u.card !== card.card || card.tier !== 1) continue;
+        const p = flip(u.x, u.y, this.me);
+        if (Math.hypot(p.x - local.x, p.y - local.y) < 36) {
+          if (sim.elixir[this.me] < CARDS[card.card].cost) {
+            this.ping('Not enough elixir');
+            return;
+          }
+          this.issue({ type: 'deploy', hand: slot, x: u.x, y: u.y });
+          return;
+        }
+      }
+    }
+    const spot = nearestLegal(this.me, card.card, simPt.x, simPt.y);
+    if (!spot) {
+      this.ping('Drop it on your half');
+      return;
+    }
+    if (sim.elixir[this.me] < CARDS[card.card].cost) {
+      this.ping('Not enough elixir');
+      return;
+    }
+    this.issue({ type: 'deploy', hand: slot, x: spot.x, y: spot.y });
+  }
+
+  private previewLegal(card: CardId, tier: 1 | 2, x: number, y: number): boolean {
+    if (!this.sim) return false;
+    if (!hit(ARENA, x, y)) {
+      if (tier === 1) {
+        for (let i = 0; i < 4; i++) {
+          if (!hit(handSlot(i), x, y)) continue;
+          const other = this.sim.hands[this.me][i];
+          if (other.card === card && other.tier === 1) return true;
+        }
+      }
+      return false;
+    }
+    const local = { x: x - ARENA.x, y: y - ARENA.y };
+    const simPt = flip(local.x, local.y, this.me);
+    return nearestLegal(this.me, card, simPt.x, simPt.y) !== null;
+  }
+
+  private issue(cmd: Cmd) {
+    if (this.mode === 'mp' && this.session) this.session.schedule(cmd);
+    else this.localCmds.push({ owner: this.me, cmd });
+    this.audio.blip();
+  }
+
+  private startAi() {
+    if (this.deck.length !== 8) {
+      this.ping('Pick 8 peas first');
+      this.screen = 'deck';
+      return;
+    }
+    this.teardownNet();
+    this.mode = 'ai';
+    this.me = 0;
+    this.oppName = 'CPU';
+    this.disconnected = false;
+    this.confirmLeave = false;
+    const seed = (Math.random() * 1e9) >>> 0;
+    this.deck0 = [...this.deck];
+    this.deck1 = [...this.deck];
+    this.sim = new Sim(seed, this.deck0, this.deck1, [1], 3);
+    this.session = null;
+    this.acc = 0;
+    this.screen = 'match';
+    this.say('GET READY');
+  }
+
+  async createMatch() {
+    if (this.deck.length !== 8) {
+      this.ping('Pick 8 peas first');
+      return;
+    }
+    this.teardownNet();
+    this.screen = 'lobby';
+    this.qr = null;
+    this.roomPretty = '';
+    this.status = 'Asking the pea broker for a room...';
+    const link = new PeaLink();
+    this.link = link;
+    this.wire(link);
+    try {
+      const id = await link.host(makeRoomId());
+      if (this.link !== link) return;
+      this.roomId = id;
+      this.roomPretty = prettyCode(id);
+      this.shareUrl = roomUrl(id);
+      this.status = 'Waiting for the other pea. Same Wi-Fi is the easy way.';
+      const url = await QRCode.toDataURL(this.shareUrl, {
+        margin: 1,
+        width: 280,
+        color: { dark: '#102216', light: '#e7f6ea' },
+      });
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      this.qr = img;
+    } catch (err) {
+      this.status = err instanceof Error ? err.message : 'Could not open a room.';
+    }
+  }
+
+  openJoin(auto: boolean, code = '') {
+    this.teardownNet();
+    this.joinAuto = auto;
+    this.roomId = code;
+    this.roomPretty = code ? prettyCode(code) : '';
+    this.screen = 'join';
+    this.status = auto ? 'Connecting...' : '';
+    if (auto && code) void this.join(code);
+  }
+
+  async join(raw: string) {
+    const id = normalizeRoom(raw);
+    if (id.length < 8) {
+      this.ping('Enter the full room code');
+      return;
+    }
+    if (this.deck.length !== 8) {
+      this.ping('Pick 8 peas first');
+      return;
+    }
+    this.roomId = id;
+    this.roomPretty = prettyCode(id);
+    this.status = 'Connecting to the host...';
+    this.joinAuto = true;
+    const link = new PeaLink();
+    this.link = link;
+    this.wire(link);
+    try {
+      await link.join(id);
+      if (this.link !== link) return;
+      link.send({ t: 'hello', v: 1, deck: this.deck });
+      this.status = 'Connected. Shuffling the pods...';
+    } catch (err) {
+      this.status = err instanceof Error ? err.message : 'Join failed.';
+      this.joinAuto = false;
+    }
+  }
+
+  private wire(link: PeaLink) {
+    link.onMessage = (m) => this.onNet(m);
+    link.onClose = () => this.onDisconnect();
+    link.onStatus = (s) => {
+      this.status = s;
+    };
+  }
+
+  private onNet(m: NetMsg) {
+    if (m.t === 'hello' && m.v === 1 && this.screen === 'lobby') {
+      const seed = (Math.random() * 1e9) >>> 0;
+      const deck1 = sanitizeDeck(m.deck);
+      this.deck0 = [...this.deck];
+      this.deck1 = deck1;
+      this.link?.send({ t: 'start', v: 1, seed, deck0: this.deck0, deck1 });
+      this.beginMp(seed, 0);
+      return;
+    }
+    if (m.t === 'start' && m.v === 1) {
+      this.deck0 = sanitizeDeck(m.deck0);
+      this.deck1 = sanitizeDeck(m.deck1);
+      this.beginMp(m.seed >>> 0, 1);
+      return;
+    }
+    if (m.t === 'rematch') {
+      this.rematchOpp = true;
+      this.tryRematch();
+      return;
+    }
+    if (m.t === 'rematchGo') {
+      this.restartMp(m.seed >>> 0);
+      return;
+    }
+    if (m.t === 'bye') {
+      this.onDisconnect();
+      return;
+    }
+    if (this.session) this.session.onMsg(m);
+    else this.inbox.push(m);
+  }
+
+  private beginMp(seed: number, me: PlayerId) {
+    this.mode = 'mp';
+    this.me = me;
+    this.oppName = 'RIVAL';
+    this.disconnected = false;
+    this.confirmLeave = false;
+    this.rematchSelf = false;
+    this.rematchOpp = false;
+    this.rematchWait = false;
+    this.sim = new Sim(seed, this.deck0, this.deck1, [], 3);
+    this.session = new Session(this.sim, me, (msg) => this.link?.send(msg));
+    const pending = this.inbox.splice(0);
+    for (const msg of pending) this.session.onMsg(msg);
+    this.screen = 'match';
+    this.status = '';
+    this.say('GET READY');
+  }
+
+  private requestRematch() {
+    if (this.mode === 'ai') {
+      this.startAi();
+      return;
+    }
+    this.rematchSelf = true;
+    this.rematchWait = true;
+    this.link?.send({ t: 'rematch' });
+    this.tryRematch();
+  }
+
+  private tryRematch() {
+    if (!this.rematchSelf || !this.rematchOpp || this.me !== 0) return;
+    const seed = (Math.random() * 1e9) >>> 0;
+    this.link?.send({ t: 'rematchGo', seed });
+    this.restartMp(seed);
+  }
+
+  private restartMp(seed: number) {
+    this.inbox = [];
+    this.beginMp(seed, this.me);
+  }
+
+  private onDisconnect() {
+    if (this.screen !== 'match' && this.screen !== 'lobby' && this.screen !== 'join') return;
+    if (this.screen === 'match' && this.sim && this.sim.phase !== 'end') this.disconnected = true;
+    else if (this.screen !== 'match') {
+      this.status = 'Connection closed.';
+    }
+  }
+
+  private leaveToMenu() {
+    this.link?.send({ t: 'bye' });
+    this.teardownNet();
+    this.sim = null;
+    this.session = null;
+    this.screen = 'title';
+    this.confirmLeave = false;
+    this.disconnected = false;
+    this.particles = [];
+    this.bubbles = [];
+  }
+
+  private teardownNet() {
+    this.link?.destroy();
+    this.link = null;
+    this.inbox = [];
+    this.session = null;
+  }
+
+  private toggleMute() {
+    this.muted = !this.muted;
+    this.audio.setMuted(this.muted);
+    localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0');
+    this.audio.unlock();
+  }
+
+  private saveDeck() {
+    localStorage.setItem(DECK_KEY, JSON.stringify(this.deck));
+  }
+
+  private ping(text: string) {
+    this.toast = text.toUpperCase();
+    this.toastUntil = performance.now() / 1000 + 1.6;
+  }
+
+  private say(text: string) {
+    this.captionQ.push(text);
+  }
+
+  private consume(events: GameEvent[]) {
+    for (const e of events) {
+      if (e.t === 'deploy') {
+        this.audio.fart('toot');
+        this.burst(e.x, e.y, '#b6f04a', 8);
+      } else if (e.t === 'death') {
+        this.audio.fart('wet');
+        this.burst(e.x, e.y, '#3eaf6d', 14);
+      } else if (e.t === 'tower') {
+        this.audio.fart('boom');
+        this.shake = Math.max(this.shake, 1);
+        this.burst(e.x, e.y, '#d4c8bc', 18);
+        if (e.kind === 'king') {
+          this.audio.speak('king');
+          this.say('KING DOWN!');
+        } else {
+          this.audio.speak('tower');
+          this.say('TOWER DOWN!');
+        }
+      } else if (e.t === 'meteor') {
+        this.audio.fart('boom');
+        this.shake = Math.max(this.shake, 1.2);
+        this.burst(e.x, e.y, '#c77dff', 24);
+      } else if (e.t === 'merge') {
+        this.audio.fart('toot');
+        this.audio.blip();
+        if (e.x || e.y) this.burst(e.x, e.y, '#ffc857', 12);
+      } else if (e.t === 'stun') {
+        this.audio.blip();
+        this.say(e.text);
+        this.bubble(e.x, e.y, e.text);
+      } else if (e.t === 'quip') {
+        this.bubble(e.x, e.y, e.text);
+      } else if (e.t === 'yoink') {
+        this.audio.blip();
+      } else if (e.t === 'towerHit') {
+        this.audio.fart('toot');
+        this.shake = Math.max(this.shake, 0.25);
+      } else if (e.t === 'phase' && e.phase === 'start') {
+        this.audio.speak('start');
+        this.audio.fart('toot');
+        this.say('MATCH START!');
+      } else if (e.t === 'phase' && e.phase === 'ot') {
+        this.audio.speak('ot');
+        this.audio.fart('wet');
+        this.say('OVERTIME!');
+      } else if (e.t === 'phase' && e.phase === 'end' && this.sim) {
+        if (this.sim.draw) {
+          this.audio.speak('draw');
+          this.audio.fart('sad');
+          this.say('DRAW!');
+        } else if (this.sim.winner === this.me) {
+          this.audio.speak('victory');
+          this.audio.fart('fanfare');
+          this.say('VICTORY!');
+        } else {
+          this.audio.speak('defeat');
+          this.audio.fart('sad');
+          this.say('DEFEAT!');
+        }
+      }
+    }
+  }
+
+  private burst(x: number, y: number, color: string, n: number) {
+    const p = flip(x, y, this.me);
+    const sx = ARENA.x + p.x;
+    const sy = ARENA.y + p.y;
+    for (let i = 0; i < n && this.particles.length < 180; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 20 + Math.random() * 80;
+      this.particles.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 20,
+        life: 0.4 + Math.random() * 0.4,
+        max: 0.8,
+        color,
+        size: 2 + Math.floor(Math.random() * 3) * 2,
+        g: 80,
+      });
+    }
+  }
+
+  private bubble(x: number, y: number, text: string) {
+    const p = flip(x, y, this.me);
+    const label = text.toUpperCase();
+    const half = textWidth(label, 1) / 2;
+    const sx = Math.max(6 + half, Math.min(VW - 6 - half, ARENA.x + p.x));
+    const sy = Math.max(52, Math.min(620, ARENA.y + p.y - 28));
+    this.bubbles.push({ x: sx, y: sy, text: label, life: 1.5 });
+  }
+
+  async copyLink() {
+    if (!this.shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(this.shareUrl);
+      this.ping('Link copied');
+    } catch {
+      this.ping(this.roomPretty);
+    }
+  }
+
+  async shareLink() {
+    if (!this.shareUrl) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'League of Peas', text: `Join my pea brawl ${this.roomPretty}`, url: this.shareUrl });
+        return;
+      } catch {
+        /* cancelled or unsupported */
+      }
+    }
+    await this.copyLink();
+  }
+
+  publish() {
+    const sim = this.sim;
+    window.__lop = {
+      screen: this.screen,
+      tick: sim?.tick ?? -1,
+      phase: sim?.phase ?? '',
+      hash: sim?.hash() ?? 0,
+      recent: this.recent,
+      roomCode: this.roomId,
+      roomPretty: this.roomPretty,
+      qrReady: !!this.qr?.complete,
+      link: this.shareUrl,
+      status: this.status,
+      connected: !!this.link?.conn?.open,
+      disconnected: this.disconnected,
+      units: sim?.units.filter((u) => u.alive).map((u) => ({ owner: u.owner, card: u.card, x: Math.round(u.x), y: Math.round(u.y), hp: Math.round(u.hp) })) ?? [],
+      towers: sim?.towers.map((t) => ({ owner: t.owner, kind: t.kind, hp: Math.round(t.hp), alive: t.alive })) ?? [],
+      elixir: sim ? [sim.elixir[0], sim.elixir[1]] : [0, 0],
+      deck: this.deck.length,
+    };
+  }
+}
+
+declare global {
+  interface Window {
+    __lop?: Record<string, unknown>;
+  }
+}

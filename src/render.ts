@@ -1,0 +1,545 @@
+import { CARDS, CARD_LIST, PRESETS, averageCost, type CardId } from './cards';
+import { drawText } from './font';
+import {
+  ARENA,
+  CONFIRM,
+  DECK,
+  END,
+  HELP,
+  JOIN,
+  LOBBY,
+  MATCH,
+  TITLE,
+  VW,
+  VH,
+  deckCell,
+  handSlot,
+  type Rect,
+} from './layout';
+import type { Sim, Unit } from './sim';
+import { arenaBackground, unitSprite } from './sprites';
+import { ARENA_H, ARENA_W, COLS, ROWS, CELL_W, CELL_H, flip, type PlayerId } from './world';
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  color: string;
+  size: number;
+  g: number;
+}
+
+export interface Bubble {
+  x: number;
+  y: number;
+  text: string;
+  life: number;
+}
+
+export interface DragState {
+  card: CardId;
+  tier: 1 | 2;
+  x: number;
+  y: number;
+  legal: boolean;
+}
+
+export interface FrameModel {
+  now: number;
+  screen: 'title' | 'help' | 'deck' | 'lobby' | 'join' | 'match';
+  muted: boolean;
+  deck: CardId[];
+  focus: CardId;
+  helpPage: number;
+  sim: Sim | null;
+  me: PlayerId;
+  mode: 'ai' | 'mp';
+  alpha: number;
+  drag: DragState | null;
+  qr: CanvasImageSource | null;
+  roomPretty: string;
+  status: string;
+  toast: string;
+  caption: string;
+  particles: Particle[];
+  bubbles: Bubble[];
+  shake: number;
+  confirmLeave: boolean;
+  rematchWait: boolean;
+  disconnected: boolean;
+  inspect: string;
+  oppName: string;
+  joinAuto: boolean;
+  waiting: boolean;
+}
+
+export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  ctx.clearRect(0, 0, VW, VH);
+  ctx.fillStyle = '#102216';
+  ctx.fillRect(0, 0, VW, VH);
+  if (m.screen === 'title') drawTitle(ctx, m);
+  else if (m.screen === 'help') drawHelp(ctx, m);
+  else if (m.screen === 'deck') drawDeck(ctx, m);
+  else if (m.screen === 'lobby') drawLobby(ctx, m);
+  else if (m.screen === 'join') drawJoin(ctx, m);
+  else drawMatch(ctx, m);
+  if (m.toast) {
+    panel(ctx, { x: 36, y: 800, w: 318, h: 32 }, '#1b3024', '#ffc857');
+    drawText(ctx, m.toast, VW / 2, 808, 1, '#f4fff6', 'center', false);
+  }
+}
+
+function drawTitle(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  drawText(ctx, 'LEAGUE OF', VW / 2, 36, 3, '#d8ffe6', 'center');
+  drawText(ctx, 'PEAS', VW / 2, 68, 8, '#ffc857', 'center');
+  const hero = unitSprite('stretch', 0, Math.floor(m.now * 2) % 2, 2, true);
+  const bob = Math.sin(m.now * 2.2) * 6;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(195, 430, 70, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.drawImage(hero, 55, 150 + bob, 280, 310);
+  for (let i = 0; i < 4; i++) {
+    const spr = unitSprite(i % 2 ? 'knight' : 'soldier', i % 2 ? 1 : 0, (Math.floor(m.now * 3) + i) % 2, 1, true);
+    const x = i < 2 ? 8 : 330;
+    const y = 250 + (i % 2) * 70 + Math.sin(m.now * 2 + i) * 6;
+    ctx.drawImage(spr, x, y, 52, 58);
+  }
+  drawText(ctx, 'VERY SERIOUS PEA VIOLENCE', VW / 2, 458, 1, '#b7e4c7', 'center');
+  button(ctx, TITLE.battle, 'BATTLE CPU', 'go');
+  button(ctx, TITLE.host, 'CREATE MATCH', 'alt');
+  button(ctx, TITLE.join, 'JOIN WITH CODE', 'ghost');
+  button(ctx, TITLE.deck, 'DECK', 'ghost', 2);
+  button(ctx, TITLE.help, 'HOW TO', 'ghost', 2);
+  button(ctx, TITLE.mute, m.muted ? 'OFF' : 'SFX', 'ghost', 1);
+  drawText(ctx, 'TWO PHONES. ONE GARDEN.', VW / 2, 750, 1, '#8fb89a', 'center');
+}
+
+function drawHelp(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  const pages = [
+    ['DRAG PEAS', 'Drag a card onto your half of the garden. Elixir refills. Your hand of four cycles.'],
+    ['MERGE THEM', 'Drop a pea on its identical twin, or tap two copies together in hand, for a ruder tier-2 pea.'],
+    ['CHESS PEAS', 'Hop Knight jumps in an L. Rook Roller charges straight. Bishop Pea cuts across lanes.'],
+    ['RUDE COMET', 'Fart Meteor shows a circle, then lands. Walk out. The clerk shouts pre-order and stuns. Three minutes, then sudden death.'],
+  ];
+  const page = pages[m.helpPage] ?? pages[0];
+  drawText(ctx, page[0], VW / 2, 80, 4, '#ffc857', 'center');
+  wrap(ctx, page[1], 36, 180, 300, 2, '#f4fff6');
+  const spr = unitSprite(['soldier', 'knight', 'rook', 'meteor'][m.helpPage] as CardId, 0, 0, 1, true);
+  if (m.helpPage === 3) {
+    ctx.strokeStyle = '#c77dff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(195, 460, 50 + Math.sin(m.now * 4) * 4, 0, Math.PI * 2);
+    ctx.stroke();
+  } else ctx.drawImage(spr, 150, 400, 90, 100);
+  button(ctx, HELP.next, m.helpPage < 3 ? 'NEXT PEA' : 'GOT IT', 'go');
+  button(ctx, HELP.back, 'BACK', 'ghost');
+  drawText(ctx, `${m.helpPage + 1}/4`, VW / 2, 660, 2, '#8fb89a', 'center');
+}
+
+function drawDeck(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  drawText(ctx, 'PICK 8 PEAS', 16, 16, 3, '#ffc857');
+  drawText(ctx, `${m.deck.length}/8`, 300, 22, 2, '#d8ffe6');
+  CARD_LIST.forEach((id, i) => {
+    const r = deckCell(i);
+    const copies = m.deck.filter((c) => c === id).length;
+    panel(ctx, r, copies ? '#1d4a32' : '#15261c', copies ? '#ffc857' : '#3d6b4f');
+    const spr = unitSprite(id, 0, 0, copies > 1 ? 2 : 1, true);
+    ctx.drawImage(spr, r.x + 4, r.y + 8, 40, 46);
+    drawText(ctx, CARDS[id].name, r.x + 48, r.y + 10, 1, '#f4fff6');
+    drawText(ctx, `${CARDS[id].cost} ELIXIR`, r.x + 48, r.y + 28, 1, '#c77dff');
+    drawText(ctx, copies ? `X${copies}` : 'TAP', r.x + 48, r.y + 46, 1, copies ? '#ffc857' : '#8fb89a');
+  });
+  const focus = m.focus;
+  panel(ctx, DECK.detail, '#15261c', '#3d6b4f');
+  drawText(ctx, CARDS[focus].name, DECK.detail.x + 10, DECK.detail.y + 8, 2, '#ffc857');
+  wrap(ctx, `${CARDS[focus].blurb} ${CARDS[focus].counter}`, DECK.detail.x + 8, DECK.detail.y + 36, DECK.detail.w - 16, 1, '#d8ffe6');
+  drawText(ctx, `AVG ${averageCost(m.deck).toFixed(1)}`, DECK.detail.x + 8, DECK.detail.y + 120, 2, '#c77dff');
+  PRESETS.forEach((p, i) => button(ctx, DECK.presets[i], p.name, 'ghost', 1));
+  button(ctx, DECK.back, m.deck.length === 8 ? 'BACK TO TITLE' : 'NEED 8 PEAS', m.deck.length === 8 ? 'go' : 'ghost');
+}
+
+function drawLobby(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  drawText(ctx, 'HOST A BRAWL', VW / 2, 28, 3, '#ffc857', 'center');
+  drawText(ctx, 'SCAN OR SHARE', VW / 2, 64, 2, '#d8ffe6', 'center');
+  panel(ctx, LOBBY.qr, '#e7f6ea', '#ffc857');
+  if (m.qr) ctx.drawImage(m.qr, LOBBY.qr.x + 10, LOBBY.qr.y + 10, LOBBY.qr.w - 20, LOBBY.qr.h - 20);
+  else drawText(ctx, 'GROWING QR', VW / 2, LOBBY.qr.y + 96, 2, '#1b4332', 'center');
+  drawText(ctx, m.roomPretty || '......', VW / 2, 420, 5, '#f4fff6', 'center');
+  wrap(ctx, m.status, 40, 480, 310, 1, '#b7e4c7');
+  button(ctx, LOBBY.copy, 'COPY LINK', 'alt');
+  button(ctx, LOBBY.share, 'SHARE', 'go');
+  button(ctx, LOBBY.cancel, 'CANCEL', 'ghost');
+}
+
+function drawJoin(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  drawText(ctx, 'JOIN A BRAWL', VW / 2, 80, 3, '#ffc857', 'center');
+  const spr = unitSprite('knight', 1, Math.floor(m.now * 2) % 2, 1, true);
+  ctx.drawImage(spr, 155, 140, 80, 90);
+  if (m.joinAuto) {
+    drawText(ctx, m.roomPretty, VW / 2, 250, 4, '#f4fff6', 'center');
+    wrap(ctx, m.status, 40, 320, 310, 2, '#d8ffe6');
+  } else {
+    drawText(ctx, 'ROOM CODE', VW / 2, 260, 2, '#b7e4c7', 'center');
+    panel(ctx, JOIN.field, '#0d1b12', '#ffc857');
+    button(ctx, JOIN.go, 'JOIN', 'go');
+  }
+  button(ctx, m.joinAuto ? { x: 40, y: 460, w: 310, h: 44 } : JOIN.cancel, 'CANCEL', 'ghost');
+}
+
+function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  const sim = m.sim;
+  if (!sim) return;
+  ctx.save();
+  if (m.shake > 0.2) {
+    const mag = m.shake * 6;
+    ctx.translate(Math.sin(m.now * 40) * mag, Math.cos(m.now * 35) * mag);
+  }
+  drawText(ctx, clock(sim), VW / 2, 8, 2, sim.phase === 'ot' ? '#ff5d73' : '#f4fff6', 'center');
+  drawText(ctx, m.oppName, 70, 6, 1, '#8fb89a');
+  drawText(ctx, sim.elixir[m.me === 0 ? 1 : 0].toFixed(0), 118, 18, 1, '#c77dff');
+  crowns(ctx, 8, 22, sim.crowns(m.me === 0 ? 1 : 0));
+  crowns(ctx, 300, 22, sim.crowns(m.me));
+  button(ctx, MATCH.leave, 'EXIT', 'ghost', 1);
+  button(ctx, MATCH.mute, m.muted ? 'OFF' : 'SFX', 'ghost', 1);
+
+  ctx.drawImage(arenaBackground(), ARENA.x, ARENA.y);
+  riverShine(ctx, m.now);
+  if (m.drag && (m.drag.card === 'knight' || m.drag.card === 'bishop' || m.drag.card === 'rook')) {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.strokeStyle = '#d8ffe6';
+    ctx.lineWidth = 1;
+    for (let c = 0; c <= COLS; c++) {
+      ctx.beginPath();
+      ctx.moveTo(ARENA.x + c * CELL_W, ARENA.y + ARENA_H / 2);
+      ctx.lineTo(ARENA.x + c * CELL_W, ARENA.y + ARENA_H);
+      ctx.stroke();
+    }
+    for (let r = 6; r <= ROWS; r++) {
+      ctx.beginPath();
+      ctx.moveTo(ARENA.x, ARENA.y + r * CELL_H);
+      ctx.lineTo(ARENA.x + ARENA_W, ARENA.y + r * CELL_H);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle = m.drag?.legal ? 'rgba(128,185,24,0.18)' : 'rgba(0,0,0,0.12)';
+  ctx.fillRect(ARENA.x, ARENA.y + ARENA_H / 2, ARENA_W, ARENA_H / 2);
+
+  for (const spell of sim.spells) {
+    const p = toScreen(spell.x, spell.y, m.me);
+    const k = Math.min(1, spell.age / spell.delay);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, spell.r * (0.4 + k * 0.6), 0, Math.PI * 2);
+    ctx.strokeStyle = spell.done ? '#d8ffe6' : '#c77dff';
+    ctx.lineWidth = spell.done ? 6 : 3;
+    ctx.stroke();
+    ctx.fillStyle = spell.done ? 'rgba(180,255,120,0.35)' : 'rgba(199,125,255,0.15)';
+    ctx.fill();
+    if (!spell.done) drawText(ctx, 'FART?', p.x, p.y - 8, 1, '#f4fff6', 'center');
+  }
+
+  const draws: { y: number; fn: () => void }[] = [];
+  for (const t of sim.towers) {
+    const p = toScreen(t.x, t.y, m.me);
+    draws.push({
+      y: p.y,
+      fn: () => drawTower(ctx, p.x, p.y, t.kind, t.owner === m.me, t.alive, t.awake, t.hitFlash, t.hp / t.maxHp, m.now),
+    });
+  }
+  for (const u of sim.units) {
+    const a = m.alpha;
+    const x = u.px + (u.x - u.px) * a;
+    const y = u.py + (u.y - u.py) * a;
+    const p = toScreen(x, y, m.me);
+    draws.push({ y: p.y, fn: () => drawUnit(ctx, u, p.x, p.y, m) });
+  }
+  draws.sort((a, b) => a.y - b.y);
+  for (const d of draws) d.fn();
+
+  for (const pr of sim.projectiles) {
+    const x = pr.px + (pr.x - pr.px) * m.alpha;
+    const y = pr.py + (pr.y - pr.py) * m.alpha;
+    const p = toScreen(x, y, m.me);
+    if (pr.kind === 'case') {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(pr.age * 8);
+      ctx.fillStyle = '#d5dde3';
+      ctx.fillRect(-6, -8, 12, 16);
+      ctx.fillStyle = '#e63946';
+      ctx.fillRect(-6, -8, 12, 4);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = pr.kind === 'bolt' ? '#ffc857' : '#f4fff6';
+      ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+    }
+  }
+
+  if (m.drag) {
+    ctx.globalAlpha = 0.85;
+    const spr = unitSprite(m.drag.card, 0, 0, m.drag.tier, true);
+    ctx.drawImage(spr, m.drag.x - 28, m.drag.y - 40, 56, 64);
+    ctx.globalAlpha = 1;
+    if (!m.drag.legal) drawText(ctx, 'NOPE', m.drag.x, m.drag.y - 48, 1, '#ff5d73', 'center');
+  }
+
+  for (const p of m.particles) {
+    ctx.globalAlpha = Math.max(0, p.life / p.max);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+    ctx.globalAlpha = 1;
+  }
+  for (const b of m.bubbles) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, b.life));
+    drawText(ctx, b.text, b.x, b.y, 1, '#fff3bf', 'center');
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  panel(ctx, { x: 0, y: 640, w: VW, h: VH - 640 }, '#0d1b12', '#1b4332');
+  const next = sim.queues[m.me][0];
+  if (next) {
+    const spr = unitSprite(next.card, 0, 0, next.tier, true);
+    ctx.drawImage(spr, MATCH.next.x, MATCH.next.y, MATCH.next.w, MATCH.next.h);
+  }
+  drawText(ctx, 'NEXT', MATCH.next.x + MATCH.next.w / 2, MATCH.next.y - 12, 1, '#8fb89a', 'center');
+  sim.hands[m.me].forEach((card, i) => {
+    const r = handSlot(i);
+    const playable = sim.phase === 'reg' || sim.phase === 'ot';
+    const afford = sim.elixir[m.me] >= CARDS[card.card].cost;
+    panel(ctx, r, afford && playable ? '#1b3024' : '#121a14', card.tier === 2 ? '#ffc857' : '#3d6b4f');
+    const spr = unitSprite(card.card, 0, 0, card.tier, true);
+    ctx.drawImage(spr, r.x + 10, r.y + 16, 56, 64);
+    ctx.fillStyle = '#5a189a';
+    ctx.fillRect(r.x + 4, r.y + 4, 16, 16);
+    drawText(ctx, String(CARDS[card.card].cost), r.x + 7, r.y + 6, 1, '#f4fff6', 'left', false);
+    drawText(ctx, short(CARDS[card.card].name), r.x + r.w / 2, r.y + r.h - 16, 1, '#d8ffe6', 'center', false);
+  });
+  elixirBar(ctx, MATCH.elixir, sim.elixir[m.me]);
+  if (m.inspect) {
+    panel(ctx, { x: 16, y: 600, w: 358, h: 36 }, '#1b3024', '#ffc857');
+    drawText(ctx, m.inspect, VW / 2, 610, 1, '#f4fff6', 'center', false);
+  }
+  if (m.caption) {
+    drawText(ctx, m.caption, VW / 2, 250, 4, '#ffc857', 'center');
+  }
+  if (m.waiting) drawText(ctx, 'SYNCING', VW / 2, 300, 2, '#ffc857', 'center');
+  if (sim.phase === 'countdown') {
+    const n = Math.ceil(sim.countdown);
+    drawText(ctx, n > 0 ? String(n) : 'GO', VW / 2, 280, 8, '#f4fff6', 'center');
+  }
+  if (sim.phase === 'end' || m.disconnected || m.confirmLeave) drawOverlay(ctx, m);
+}
+
+function drawOverlay(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  ctx.fillStyle = 'rgba(7,20,12,0.72)';
+  ctx.fillRect(0, 0, VW, VH);
+  const sim = m.sim;
+  if (m.confirmLeave) {
+    panel(ctx, { x: 24, y: 300, w: 342, h: 200 }, '#1b3024', '#ffc857');
+    drawText(ctx, 'GIVE UP?', VW / 2, 330, 3, '#ffc857', 'center');
+    drawText(ctx, 'THE PEAS WILL JUDGE YOU', VW / 2, 370, 1, '#d8ffe6', 'center');
+    button(ctx, CONFIRM.yes, 'YES', 'bad');
+    button(ctx, CONFIRM.no, 'NO', 'go');
+    return;
+  }
+  if (m.disconnected) {
+    panel(ctx, { x: 24, y: 280, w: 342, h: 220 }, '#1b3024', '#ff5d73');
+    drawText(ctx, 'DISCONNECTED', VW / 2, 310, 3, '#ff5d73', 'center');
+    wrap(ctx, 'The other pea left, or this network blocked peer-to-peer. Same Wi-Fi helps. There is no TURN server.', 40, 360, 310, 1, '#f4fff6');
+    button(ctx, END.menu, 'MENU', 'ghost');
+    return;
+  }
+  if (!sim) return;
+  const win = sim.winner === m.me;
+  const title = sim.draw ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT';
+  const color = sim.draw ? '#ffc857' : win ? '#b6f04a' : '#ff5d73';
+  drawText(ctx, title, VW / 2, 300, 5, color, 'center');
+  drawText(ctx, sim.draw ? 'BRUNCH IS SERVED' : win ? 'THE GARDEN IS YOURS' : 'YOU ARE SOUP', VW / 2, 360, 2, '#f4fff6', 'center');
+  drawText(ctx, `TOWERS ${sim.crowns(m.me)}-${sim.crowns(m.me === 0 ? 1 : 0)}`, VW / 2, 410, 2, '#d8ffe6', 'center');
+  if (m.rematchWait) drawText(ctx, 'WAITING FOR A REMATCH', VW / 2, 500, 1, '#ffc857', 'center');
+  button(ctx, END.rematch, 'REMATCH', 'go');
+  button(ctx, END.menu, 'MENU', 'ghost');
+}
+
+function drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, m: FrameModel) {
+  const frame = u.attackAnim > 0 ? 2 : Math.floor(m.now * 6 + u.uid) % 2;
+  const spr = unitSprite(u.card, u.owner === m.me ? 0 : 1, frame, u.tier, u.owner === m.me);
+  const dead = u.alive ? 0 : Math.min(1, u.deadT / 0.7);
+  const hop = u.hopT > 0 ? Math.sin((1 - u.hopT / 0.32) * Math.PI) * 22 : 0;
+  const scale = u.card === 'podlings' ? 40 : u.tier === 2 ? 62 : 54;
+  ctx.save();
+  ctx.globalAlpha = 1 - dead;
+  ctx.translate(x, y - hop);
+  ctx.scale(1 + dead * 0.4, 1 - dead * 0.5);
+  if (u.hitFlash > 0) ctx.filter = 'brightness(3)';
+  ctx.drawImage(spr, -scale / 2, -scale + 8, scale, scale * 1.12);
+  ctx.filter = 'none';
+  if (u.card === 'stretch' && u.attackAnim > 0) {
+    const aim = toScreen(u.aimX, u.aimY, m.me);
+    ctx.strokeStyle = '#3eaf6d';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(aim.x - x, aim.y - (y - hop));
+    ctx.stroke();
+  }
+  ctx.restore();
+  if (!u.alive) return;
+  if (u.stun > 0) drawText(ctx, 'ZZ', x, y - scale - 8, 1, '#ffc857', 'center', false);
+  const bw = 28;
+  ctx.fillStyle = '#07140c';
+  ctx.fillRect(x - bw / 2, y - scale - 2, bw, 4);
+  ctx.fillStyle = u.owner === m.me ? '#80b918' : '#e63946';
+  ctx.fillRect(x - bw / 2, y - scale - 2, bw * Math.max(0, u.hp / u.maxHp), 4);
+}
+
+function drawTower(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'princess' | 'king',
+  mine: boolean,
+  alive: boolean,
+  awake: boolean,
+  flash: number,
+  hp: number,
+  now: number,
+) {
+  const w = kind === 'king' ? 54 : 42;
+  const h = kind === 'king' ? 64 : 52;
+  ctx.save();
+  if (flash > 0) ctx.filter = 'brightness(2.4)';
+  ctx.fillStyle = '#2b2622';
+  ctx.fillRect(x - w / 2, y - h, w, h);
+  ctx.fillStyle = alive ? '#8d8178' : '#4a433c';
+  ctx.fillRect(x - w / 2 + 3, y - h + 3, w - 6, h - 6);
+  ctx.fillStyle = '#d4c8bc';
+  for (let row = 0; row < 4; row++) ctx.fillRect(x - w / 2 + 6, y - h + 8 + row * 12, w - 12, 3);
+  const flag = mine ? '#e63946' : '#3ec6ff';
+  const wave = Math.sin(now * 4 + x) * 3;
+  ctx.fillStyle = '#6b4a2e';
+  ctx.fillRect(x - 1, y - h - 16, 3, 16);
+  ctx.fillStyle = flag;
+  ctx.fillRect(x + 2, y - h - 16 + wave * 0.2, 12 + wave, 8);
+  if (kind === 'king') {
+    ctx.fillStyle = '#ffc857';
+    ctx.fillRect(x - 8, y - h - 8, 4, 6);
+    ctx.fillRect(x - 2, y - h - 12, 4, 10);
+    ctx.fillRect(x + 4, y - h - 8, 4, 6);
+  }
+  if (alive && awake) {
+    const spr = unitSprite('archer', mine ? 0 : 1, Math.floor(now * 4) % 2, 1, mine);
+    ctx.drawImage(spr, x - 16, y - h - 28, 32, 36);
+  } else if (alive && kind === 'king') {
+    drawText(ctx, 'Z', x + 16, y - h - 10, 1, '#f4fff6');
+  }
+  ctx.restore();
+  if (!alive) return;
+  ctx.fillStyle = '#07140c';
+  ctx.fillRect(x - w / 2, y + 4, w, 5);
+  ctx.fillStyle = mine ? '#80b918' : '#ff5d73';
+  ctx.fillRect(x - w / 2, y + 4, w * Math.max(0, hp), 5);
+}
+
+function elixirBar(ctx: CanvasRenderingContext2D, r: Rect, amount: number) {
+  panel(ctx, r, '#2d1b4e', '#c77dff');
+  const inner = Math.max(0, Math.min(1, amount / 10));
+  ctx.fillStyle = '#c77dff';
+  ctx.fillRect(r.x + 4, r.y + 4, (r.w - 8) * inner, r.h - 8);
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(r.x + 4, r.y + 4, (r.w - 8) * inner, 4);
+  for (let i = 1; i < 10; i++) {
+    ctx.fillStyle = '#1b1028';
+    ctx.fillRect(r.x + 4 + ((r.w - 8) * i) / 10, r.y + 4, 2, r.h - 8);
+  }
+  drawText(ctx, amount.toFixed(1), r.x + 8, r.y + 8, 2, '#f4fff6', 'left', false);
+}
+
+function crowns(ctx: CanvasRenderingContext2D, x: number, y: number, n: number) {
+  for (let i = 0; i < 2; i++) {
+    ctx.fillStyle = i < n ? '#ffc857' : '#2b2622';
+    ctx.fillRect(x + i * 16, y, 12, 8);
+  }
+}
+
+function riverShine(ctx: CanvasRenderingContext2D, now: number) {
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  const y = ARENA.y + 282;
+  for (let i = 0; i < 8; i++) {
+    const x = ARENA.x + ((i * 50 + now * 30) % (ARENA_W + 20)) - 10;
+    ctx.fillStyle = '#e8fbff';
+    ctx.fillRect(x, y + 8 + (i % 3) * 6, 10, 3);
+  }
+  ctx.restore();
+}
+
+function clock(sim: Sim): string {
+  const t = Math.max(0, Math.ceil(sim.timeLeft));
+  const m = Math.floor(t / 60);
+  const s = t % 60;
+  const label = `${m}:${s.toString().padStart(2, '0')}`;
+  if (sim.phase === 'countdown') return 'READY';
+  if (sim.phase === 'ot') return `OT ${label}`;
+  if (sim.phase === 'end') return 'END';
+  return label;
+}
+
+const NICK: Record<string, string> = {
+  'Pea Soldier': 'SOLDIER',
+  'Pea Archer': 'ARCHER',
+  Podlings: 'PODLINGS',
+  'Hop Knight': 'KNIGHT',
+  'Rook Roller': 'ROOK',
+  'Bishop Pea': 'BISHOP',
+  Stretchbeard: 'STRETCH',
+  'Triblade Sprout': 'TRIBLADE',
+  'Game Shop Clerk': 'CLERK',
+  'Fart Meteor': 'METEOR',
+  'Royal Pod': 'ROYAL POD',
+};
+
+function short(name: string): string {
+  return NICK[name] ?? name.slice(0, 10);
+}
+
+function toScreen(x: number, y: number, me: PlayerId) {
+  const p = flip(x, y, me);
+  return { x: ARENA.x + p.x, y: ARENA.y + p.y };
+}
+
+function panel(ctx: CanvasRenderingContext2D, r: Rect, fill: string, edge: string) {
+  ctx.fillStyle = edge;
+  ctx.fillRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+  ctx.fillStyle = fill;
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+}
+
+function button(ctx: CanvasRenderingContext2D, r: Rect, label: string, kind: 'go' | 'alt' | 'ghost' | 'bad', size = 2) {
+  const fill = kind === 'go' ? '#2d6a4f' : kind === 'alt' ? '#5a189a' : kind === 'bad' ? '#9b2226' : '#15261c';
+  const edge = kind === 'go' ? '#95d5b2' : kind === 'alt' ? '#e0aaff' : kind === 'bad' ? '#ffb3c1' : '#3d6b4f';
+  panel(ctx, r, fill, edge);
+  drawText(ctx, label, r.x + r.w / 2, r.y + r.h / 2 - size * 4, size, '#f4fff6', 'center');
+}
+
+function wrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, size: number, color: string) {
+  const words = text.toUpperCase().split(' ');
+  let line = '';
+  let yy = y;
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length * 6 * size > width && line) {
+      drawText(ctx, line, x, yy, size, color);
+      yy += 10 * size;
+      line = word;
+    } else line = next;
+  }
+  if (line) drawText(ctx, line, x, yy, size, color);
+}
