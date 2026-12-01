@@ -1,0 +1,227 @@
+import type { CardId } from './cards';
+import { ARENA_H, ARENA_W, LANE_X, RIVER_Y0, RIVER_Y1 } from './world';
+
+const INK = '#102016';
+const P0 = '#143528';
+const P1 = '#1f6b45';
+const P2 = '#3eaf6d';
+const P3 = '#d8ffe6';
+const CREAM = '#f6fff8';
+const GOLD = '#ffc857';
+const RED = '#e63946';
+const BLUE = '#3ec6ff';
+const WOOD = '#8d5a32';
+const STEEL = '#d5dde3';
+const CLOTH = '#6b4a2e';
+
+type Pen = {
+  dot: (x: number, y: number, c: string) => void;
+  rect: (x: number, y: number, w: number, h: number, c: string) => void;
+  blob: (cx: number, cy: number, r: number, c: string) => void;
+};
+
+function pen(ctx: CanvasRenderingContext2D, s: number, ox: number, oy: number): Pen {
+  return {
+    dot(x, y, c) {
+      ctx.fillStyle = c;
+      ctx.fillRect(ox + x * s, oy + y * s, s, s);
+    },
+    rect(x, y, w, h, c) {
+      ctx.fillStyle = c;
+      ctx.fillRect(ox + x * s, oy + y * s, w * s, h * s);
+    },
+    blob(cx, cy, r, c) {
+      for (let y = -r; y <= r; y++) {
+        for (let x = -r; x <= r; x++) {
+          if (x * x + y * y <= r * r + r * 0.2) {
+            ctx.fillStyle = c;
+            ctx.fillRect(ox + (cx + x) * s, oy + (cy + y) * s, s, s);
+          }
+        }
+      }
+    },
+  };
+}
+
+const cache = new Map<string, HTMLCanvasElement>();
+
+export function unitSprite(card: CardId, team: 0 | 1, frame: number, tier: 1 | 2, aimUp: boolean): HTMLCanvasElement {
+  const key = `${card}:${team}:${frame}:${tier}:${aimUp ? 1 : 0}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d')!;
+  const p = pen(ctx, 2, 32, 40);
+  paint(p, card, team === 0 ? RED : BLUE, frame % 2, frame === 2, aimUp);
+  if (tier === 2) {
+    p.rect(-8, -16, 3, 3, GOLD);
+    p.rect(-5, -18, 3, 5, GOLD);
+    p.rect(-2, -16, 3, 3, GOLD);
+    p.dot(-4, -17, CREAM);
+  }
+  cache.set(key, canvas);
+  return canvas;
+}
+
+function paint(p: Pen, card: CardId, team: string, step: number, attack: boolean, aimUp: boolean) {
+  const dir = aimUp ? -1 : 1;
+  if (card === 'rook') return paintRook(p, team, step, dir);
+  if (card === 'knight') return paintKnight(p, team, step, dir);
+  if (card === 'podlings') return paintPod(p, team, step);
+  const r = card === 'tank' ? 8 : 6;
+  const cy = card === 'tank' ? -2 : -3;
+  legs(p, step, card === 'tank' ? 5 : 3);
+  p.blob(0, cy, r + 1, INK);
+  p.blob(-1, cy - 1, r, P1);
+  p.blob(-2, cy - 2, Math.max(2, r - 3), P2);
+  p.dot(-3, cy - 3, P3);
+  eyes(p, cy, attack);
+  p.rect(-4, cy + 2, 8, 2, team);
+  if (card === 'soldier') {
+    p.rect(-5, cy - r - 1, 10, 3, STEEL);
+    p.rect(-1, cy - r - 4, 2, 3, STEEL);
+    p.rect(dir === -1 ? 5 : -7, cy + dir * 2, 2, dir === -1 ? -8 : 8, WOOD);
+    p.rect(dir === -1 ? 4 : -8, cy + (dir === -1 ? -10 : 8), 4, 2, STEEL);
+  } else if (card === 'archer') {
+    p.rect(-6, cy - r, 4, 2, P0);
+    p.rect(6, cy - 2, 2, 8, WOOD);
+    p.dot(7, cy - 3, WOOD);
+    p.dot(7, cy + 6, WOOD);
+    p.rect(6, cy, 2, 2, team);
+  } else if (card === 'bishop') {
+    p.rect(-3, cy - r - 6, 6, 6, CREAM);
+    p.rect(-1, cy - r - 9, 2, 4, GOLD);
+    p.rect(-4, cy - r - 2, 8, 2, team);
+    p.rect(5, cy - 6, 2, 10, GOLD);
+  } else if (card === 'stretch') {
+    p.rect(-7, cy - r - 2, 14, 3, INK);
+    p.rect(-5, cy - r - 1, 10, 2, '#f4f1de');
+    p.rect(-6, cy - r + 1, 3, 2, INK);
+    p.rect(1, cy - 1, 4, 3, P0);
+    p.rect(-8, cy + 1, 3, 2, P2);
+    p.rect(6, cy + 1, 3, 2, P2);
+  } else if (card === 'triblade') {
+    p.rect(-6, cy - r + 1, 12, 2, RED);
+    p.rect(-7, cy - 1, 2, 7, STEEL);
+    p.rect(5, cy - 3, 2, 8, STEEL);
+    p.rect(1, cy - 6, 2, 6, STEEL);
+  } else if (card === 'clerk') {
+    p.rect(-6, cy - r - 1, 12, 3, '#355070');
+    p.rect(-1, cy - r - 3, 2, 2, '#355070');
+    p.rect(-3, cy + 1, 6, 4, '#355070');
+    p.rect(6, cy - 1, 5, 7, STEEL);
+    p.rect(6, cy - 1, 5, 2, RED);
+    p.dot(8, cy + 3, GOLD);
+  } else if (card === 'tank') {
+    p.rect(-4, cy - r - 2, 3, 3, GOLD);
+    p.rect(-1, cy - r - 5, 3, 6, GOLD);
+    p.rect(2, cy - r - 2, 3, 3, GOLD);
+    p.rect(-6, cy + 2, 12, 3, '#f4e1b5');
+    p.dot(-4, cy + 3, GOLD);
+  }
+  if (attack && card !== 'tank') {
+    p.rect(5, cy, 4, 2, P3);
+  }
+}
+
+function legs(p: Pen, step: number, spread: number) {
+  const a = step ? 1 : 0;
+  p.rect(-spread, 4, 3, 5 + a, INK);
+  p.rect(spread - 2, 4, 3, 6 - a, INK);
+  p.rect(-spread, 8 + a, 3, 2, '#6b4a2e');
+  p.rect(spread - 2, 9 - a, 3, 2, '#6b4a2e');
+}
+
+function eyes(p: Pen, cy: number, attack: boolean) {
+  p.rect(-4, cy - 1, 2, 2, CREAM);
+  p.rect(2, cy - 1, 2, 2, CREAM);
+  p.dot(-3, cy, INK);
+  p.dot(3, cy, INK);
+  if (attack) p.rect(-2, cy + 3, 4, 2, '#0d1f16');
+  else p.rect(-2, cy + 3, 3, 1, P0);
+}
+
+function paintPod(p: Pen, team: string, step: number) {
+  const y = step ? 1 : 0;
+  p.blob(0, y, 5, INK);
+  p.blob(-1, y - 1, 4, P2);
+  p.dot(-2, y - 2, P3);
+  p.dot(-2, y, INK);
+  p.dot(1, y, INK);
+  p.rect(-1, y - 6, 2, 3, P1);
+  p.rect(0, y - 5, 3, 2, P2);
+  p.rect(-2, y + 3, 4, 1, team);
+}
+
+function paintKnight(p: Pen, team: string, step: number, dir: number) {
+  const face = dir === -1 ? -1 : 1;
+  legs(p, step, 4);
+  p.blob(0, 0, 6, INK);
+  p.blob(-1, -1, 5, P1);
+  // neck and head
+  p.rect(face * 2, -10, face * 6, 6, INK);
+  p.rect(face * 3, -12, face * 5, 4, P1);
+  p.rect(face * 6, -8, face * 4, 3, P2);
+  p.dot(face * 5, -9, CREAM);
+  p.rect(-2, -8, 3, 4, STEEL);
+  p.rect(-1, -12, 2, 4, GOLD);
+  p.rect(-4, 1, 8, 2, team);
+}
+
+function paintRook(p: Pen, team: string, step: number, dir: number) {
+  const bob = step ? 1 : 0;
+  p.rect(-4, 6, 3, 4, INK);
+  p.rect(2, 6 + bob, 3, 4, INK);
+  p.rect(-8, -8 + bob, 16, 14, INK);
+  p.rect(-7, -7 + bob, 14, 12, '#6d645c');
+  p.rect(-7, -12 + bob, 3, 5, '#6d645c');
+  p.rect(-2, -12 + bob, 4, 5, '#6d645c');
+  p.rect(4, -12 + bob, 3, 5, '#6d645c');
+  p.rect(-3, -2 + bob, 6, 6, '#2b2622');
+  p.rect(-8, -4 + bob, 16, 2, team);
+  p.rect(dir === -1 ? -2 : 5, -14 + bob, 2, 4, team);
+}
+
+let arena: HTMLCanvasElement | null = null;
+
+export function arenaBackground(): HTMLCanvasElement {
+  if (arena) return arena;
+  const c = document.createElement('canvas');
+  c.width = ARENA_W;
+  c.height = ARENA_H;
+  const ctx = c.getContext('2d')!;
+  for (let y = 0; y < ARENA_H; y += 4) {
+    for (let x = 0; x < ARENA_W; x += 4) {
+      const n = (x * 13 + y * 17) % 23;
+      ctx.fillStyle = n < 3 ? '#243818' : n > 19 ? '#4f7a38' : '#3a5a28';
+      ctx.fillRect(x, y, 4, 4);
+      if (n === 7) {
+        ctx.fillStyle = '#f2d16b';
+        ctx.fillRect(x + 1, y + 1, 2, 2);
+      } else if (n === 11) {
+        ctx.fillStyle = '#d96c8a';
+        ctx.fillRect(x + 1, y, 2, 2);
+      }
+    }
+  }
+  for (const lane of LANE_X) {
+    ctx.fillStyle = '#8d6a45';
+    ctx.fillRect(lane - 18, 0, 36, ARENA_H);
+    ctx.fillStyle = '#a98467';
+    for (let y = 0; y < ARENA_H; y += 8) ctx.fillRect(lane - 16, y, 32, 4);
+  }
+  ctx.fillStyle = '#145f86';
+  ctx.fillRect(0, RIVER_Y0, ARENA_W, RIVER_Y1 - RIVER_Y0);
+  ctx.fillStyle = '#1d4e89';
+  for (let x = 0; x < ARENA_W; x += 10) ctx.fillRect(x, RIVER_Y0 + 6, 6, 4);
+  for (const lane of LANE_X) {
+    ctx.fillStyle = '#6f4e37';
+    ctx.fillRect(lane - 22, RIVER_Y0 - 2, 44, RIVER_Y1 - RIVER_Y0 + 4);
+    ctx.fillStyle = '#c4a574';
+    for (let i = 0; i < 5; i++) ctx.fillRect(lane - 20, RIVER_Y0 + i * 8, 40, 5);
+  }
+  arena = c;
+  return c;
+}

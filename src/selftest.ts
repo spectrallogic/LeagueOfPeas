@@ -1,0 +1,169 @@
+import './ai';
+import { DEFAULT_DECK } from './cards';
+import { DT, Sim } from './sim';
+import { Session, type NetMsg } from './session';
+
+function assert(cond: unknown, msg: string) {
+  if (!cond) throw new Error(msg);
+}
+
+function fresh(countdown = 0, ai: (0 | 1)[] = []) {
+  return new Sim(12345, DEFAULT_DECK, DEFAULT_DECK, ai, countdown);
+}
+
+function testPlainDeterminism() {
+  const run = () => {
+    const s = fresh();
+    const idx = s.handIndex(0, 'soldier');
+    for (let i = 0; i < 240; i++) {
+      if (i === 5) s.step([{ owner: 0, cmd: { type: 'deploy', hand: idx, x: 90, y: 430 } }]);
+      else s.step([]);
+    }
+    return s.hash();
+  };
+  assert(run() === run(), 'same seed same hash');
+}
+
+function testMergeAndMeteor() {
+  const s = fresh();
+  s.elixir[0] = 10;
+  const a = s.hands[0][0];
+  s.hands[0][1] = { card: a.card, tier: 1, uid: s.alloc() };
+  s.queues[0].push({ card: 'archer', tier: 1, uid: s.alloc() });
+  s.step([{ owner: 0, cmd: { type: 'mergeHand', from: 0, to: 1 } }]);
+  assert(s.hands[0][1].tier === 2, 'hand merge tier');
+  assert(s.hands[0][1].card === a.card, 'merged card stays');
+
+  const soldier = s.handIndex(0, 'soldier');
+  assert(soldier >= 0, 'soldier available');
+  s.elixir[0] = 10;
+  s.step([{ owner: 0, cmd: { type: 'deploy', hand: soldier, x: 100, y: 450 } }]);
+  const unit = s.units.find((u) => u.alive && u.card === 'soldier');
+  assert(unit, 'soldier spawned');
+  const again = s.handIndex(0, 'soldier');
+  if (again >= 0 && s.hands[0][again].tier === 1) {
+    s.elixir[0] = 10;
+    const before = unit!.maxHp;
+    s.step([{ owner: 0, cmd: { type: 'deploy', hand: again, x: unit!.x, y: unit!.y } }]);
+    const upgraded = s.units.find((u) => u.uid === unit!.uid);
+    assert(upgraded && upgraded.tier === 2 && upgraded.maxHp > before, 'field merge upgrades');
+  }
+
+  const victimHand = s.handIndex(1, 'soldier');
+  assert(victimHand >= 0, 'enemy soldier');
+  s.elixir[1] = 10;
+  s.step([{ owner: 1, cmd: { type: 'deploy', hand: victimHand, x: 180, y: 160 } }]);
+  const victim = s.units.find((u) => u.alive && u.owner === 1);
+  assert(victim, 'victim exists');
+  const hp0 = victim!.hp;
+  s.hands[0][0] = { card: 'meteor', tier: 1, uid: s.alloc() };
+  s.elixir[0] = 10;
+  s.step([{ owner: 0, cmd: { type: 'deploy', hand: 0, x: victim!.x, y: victim!.y } }]);
+  let boom = false;
+  for (let i = 0; i < 40; i++) {
+    const ev = s.step([]);
+    if (ev.some((e) => e.t === 'meteor')) boom = true;
+  }
+  assert(boom, 'meteor detonates');
+  const still = s.units.find((u) => u.uid === victim!.uid);
+  assert(!still || !still.alive || still.hp < hp0, 'meteor damages');
+}
+
+function testKnightAndRook() {
+  const s = fresh();
+  s.elixir[0] = 10;
+  const k = s.handIndex(0, 'knight');
+  s.step([{ owner: 0, cmd: { type: 'deploy', hand: k, x: 120, y: 450 } }]);
+  const knight = s.units.find((u) => u.card === 'knight');
+  assert(knight, 'knight spawned');
+  const y0 = knight!.y;
+  for (let i = 0; i < 80; i++) s.step([]);
+  const knight2 = s.units.find((u) => u.uid === knight!.uid);
+  assert(knight2 && knight2.y < y0 - 20, `knight advanced ${y0} -> ${knight2?.y}`);
+
+  s.elixir[0] = 10;
+  const r = s.handIndex(0, 'rook');
+  assert(r >= 0, 'rook in hand');
+  s.step([{ owner: 0, cmd: { type: 'deploy', hand: r, x: 69, y: 430 } }]);
+  const rook = s.units.find((u) => u.alive && u.card === 'rook');
+  assert(rook?.charging, 'rook charges');
+  const ry = rook!.y;
+  for (let i = 0; i < 20; i++) s.step([]);
+  const rook2 = s.units.find((u) => u.uid === rook!.uid);
+  assert(rook2 && ry - rook2.y > 40, 'rook charges forward');
+}
+
+function testAiMatch() {
+  const wins = [0, 0, 0];
+  for (let seed = 1; seed <= 6; seed++) {
+    const s = new Sim(seed * 97 + 3, DEFAULT_DECK, DEFAULT_DECK, [0, 1], 0);
+    let guard = 0;
+    while (s.phase !== 'end' && guard < 12000) {
+      s.step([]);
+      guard++;
+      for (const u of s.units) {
+        assert(Number.isFinite(u.x) && Number.isFinite(u.y) && Number.isFinite(u.hp), 'finite unit');
+      }
+    }
+    assert(s.phase === 'end', `match ${seed} ended in ${guard} ticks phase ${s.phase}`);
+    if (s.winner === null) wins[2]++;
+    else wins[s.winner]++;
+  }
+  console.log('ai results p0/p1/draw', wins.join('/'));
+  assert(wins[0] + wins[1] + wins[2] === 6, 'six matches');
+}
+
+function testLockstep() {
+  const left: NetMsg[] = [];
+  const right: NetMsg[] = [];
+  const a = new Session(fresh(0), 0, (m) => right.push(m));
+  const b = new Session(fresh(0), 1, (m) => left.push(m));
+  const pump = () => {
+    for (let g = 0; g < 80 && (left.length || right.length); g++) {
+      const m1 = left.shift();
+      if (m1) a.onMsg(m1);
+      const m2 = right.shift();
+      if (m2) b.onMsg(m2);
+    }
+  };
+  pump();
+  for (let i = 0; i < 40; i++) {
+    a.update(DT);
+    b.update(DT);
+    pump();
+  }
+  assert(a.sim.tick === b.sim.tick && a.sim.tick > 10, `ticks ${a.sim.tick}/${b.sim.tick}`);
+  assert(a.sim.hash() === b.sim.hash(), 'lockstep hash');
+  const idx = a.sim.handIndex(0, 'soldier');
+  a.schedule({ type: 'deploy', hand: idx, x: 100, y: 440 });
+  for (let i = 0; i < 40; i++) {
+    a.update(DT);
+    b.update(DT);
+    pump();
+  }
+  const ua = a.sim.units.some((u) => u.card === 'soldier');
+  const ub = b.sim.units.some((u) => u.card === 'soldier');
+  assert(ua && ub, 'deploy replicated');
+  assert(a.sim.hash() === b.sim.hash(), 'hash after deploy');
+}
+
+function testSnapRoundtrip() {
+  const s = fresh(0, [1]);
+  for (let i = 0; i < 100; i++) s.step([]);
+  const snap = s.toSnap();
+  const t = fresh();
+  t.restore(snap);
+  assert(t.hash() === s.hash(), 'snap restores hash');
+}
+
+function main() {
+  testPlainDeterminism();
+  testMergeAndMeteor();
+  testKnightAndRook();
+  testSnapRoundtrip();
+  testLockstep();
+  testAiMatch();
+  console.log('selftest ok');
+}
+
+main();

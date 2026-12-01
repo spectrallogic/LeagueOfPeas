@@ -1,0 +1,42 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #07140c;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+canvas {
+  touch-action: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+#code {
+  position: fixed;
+  z-index: 2;
+  border: 0;
+  margin: 0;
+  padding: 0 12px;
+  background: transparent;
+  color: #f4fff6;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-align: center;
+  outline: none;
+}
+
+#code[hidden] {
+  display: none;
+}
