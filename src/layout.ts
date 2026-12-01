@@ -51,6 +51,8 @@ export const JOIN = {
   field: { x: 40, y: 300, w: 310, h: 52 },
   go: { x: 40, y: 368, w: 310, h: 50 },
   cancel: { x: 40, y: 432, w: 310, h: 44 },
+  retry: { x: 40, y: 430, w: 310, h: 50 },
+  cancelBusy: { x: 40, y: 492, w: 310, h: 44 },
 };
 
 export const MATCH = {

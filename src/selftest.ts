@@ -1,5 +1,6 @@
 import './ai';
 import { DEFAULT_DECK } from './cards';
+import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode } from './room';
 import { DT, Sim } from './sim';
 import { Session, type NetMsg } from './session';
 
@@ -156,7 +157,25 @@ function testSnapRoundtrip() {
   assert(t.hash() === s.hash(), 'snap restores hash');
 }
 
+function testRooms() {
+  for (let i = 0; i < 100; i++) {
+    const id = makeRoomId();
+    assert(isCompleteRoom(id), id);
+    assert(normalizeRoom(prettyCode(id)) === id, `${prettyCode(id)} did not map back to ${id}`);
+    assert(normalizeRoom(id.toUpperCase()) === id, 'uppercase peer id');
+    assert(normalizeRoom(`https://spectrallogic.github.io/LeagueOfPeas/?room=${id}`) === id, 'share url');
+  }
+  assert(normalizeRoom('RB8-QN') === 'loprb8qn', 'printed code');
+  assert(normalizeRoom('rb8 qn') === 'loprb8qn', 'spaces');
+  assert(normalizeRoom('LOP-2M') === 'loplop2m', 'printed code that starts with LOP');
+  assert(normalizeRoom('loplop2m') === 'loplop2m', 'full id whose body starts with lop');
+  assert(prettyCode('loplop2m') === 'LOP-2M', 'pretty form');
+  assert(explainPeerError({ type: 'peer-unavailable' }).includes('not open'), 'peer-unavailable');
+  assert(explainPeerError(new Error('Timed out reaching the host.')).includes('Retry'), 'timeout copy');
+}
+
 function main() {
+  testRooms();
   testPlainDeterminism();
   testMergeAndMeteor();
   testKnightAndRook();
