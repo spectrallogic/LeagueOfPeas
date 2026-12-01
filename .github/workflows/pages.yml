@@ -29,6 +29,9 @@ jobs:
         env:
           VITE_BASE: /LeagueOfPeas/
       - uses: actions/configure-pages@v5
+        with:
+          # The site does not exist until this runs. The action's token can create it.
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
