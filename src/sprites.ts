@@ -1,4 +1,5 @@
 import type { CardId } from './cards';
+import { tiledArena } from './sheets';
 import { ARENA_H, ARENA_W, LANE_X, RIVER_Y0, RIVER_Y1 } from './world';
 
 const INK = '#102016';
@@ -73,8 +74,46 @@ export function unitSprite(card: CardId, team: 0 | 1, frame: number, tier: 1 | 2
     raw.rect(-18, -30, 2, 6, GOLD);
     raw.rect(-14, -34, 6, 2, GOLD);
   }
-  cache.set(key, canvas);
-  return canvas;
+  const fitted = fitSprite(canvas);
+  cache.set(key, fitted);
+  return fitted;
+}
+
+/** Crop transparent padding so the silhouette fills the hand and the field. */
+function fitSprite(src: HTMLCanvasElement): HTMLCanvasElement {
+  const ctx = src.getContext('2d');
+  if (!ctx) return src;
+  const { width, height } = src;
+  const data = ctx.getImageData(0, 0, width, height).data;
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] < 20) continue;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < minX) return src;
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const size = 96;
+  const out = document.createElement('canvas');
+  out.width = size;
+  out.height = size;
+  const o = out.getContext('2d');
+  if (!o) return src;
+  o.imageSmoothingEnabled = false;
+  const pad = 4;
+  const scale = Math.min((size - pad * 2) / bw, (size - pad * 2) / bh);
+  const dw = Math.max(1, Math.round(bw * scale));
+  const dh = Math.max(1, Math.round(bh * scale));
+  o.drawImage(src, minX, minY, bw, bh, Math.round((size - dw) / 2), Math.round((size - dh) / 2), dw, dh);
+  return out;
 }
 
 export type FaceId = 'sprout' | 'captain' | 'clerk' | 'knight' | 'queen' | 'cpu';
@@ -104,19 +143,60 @@ export function portrait(face: FaceId, frame: number): HTMLCanvasElement {
 
 function paint(p: Pen, card: CardId, team: string, step: number, attack: boolean, aimUp: boolean) {
   const dir = aimUp ? -1 : 1;
-  if (card === 'rook') return paintRook(p, team, step, dir);
-  if (card === 'knight') return paintKnight(p, team, step, dir);
-  if (card === 'podlings') return paintPod(p, team, step);
-  if (card === 'meteor') {
-    p.blob(0, -1, 8, INK);
-    p.blob(-1, -2, 7, '#3c096c');
-    p.blob(-2, -3, 4, '#c77dff');
-    p.dot(-4, -4, CREAM);
-    p.rect(-10, 2, 5, 2, GOLD);
-    p.rect(6, 5, 4, 2, '#e63946');
-    p.rect(-6, 6, 3, 2, P2);
-    return;
+  switch (card) {
+    case 'rook':
+      return paintRook(p, team, step, dir);
+    case 'knight':
+      return paintKnight(p, team, step, dir);
+    case 'podlings':
+      return paintPod(p, team, step);
+    case 'meteor':
+      return paintMeteor(p);
+    case 'pawn':
+      return paintPawn(p, team, step);
+    case 'queen':
+      return paintQueen(p, team, step, dir);
+    case 'kinglet':
+      return paintKinglet(p, team, step);
+    case 'butter':
+      return paintButter(p, step);
+    case 'jester':
+      return paintJester(p, team, step, dir);
+    case 'fence':
+      return paintFence(p, team, step);
+    case 'whistle':
+      return paintWhistle(p, team, step, dir);
+    case 'catapult':
+      return paintCatapult(p, team, step, dir);
+    case 'pickle':
+      return paintPickle(p, team, step);
+    case 'dizzy':
+      return paintDizzy(p, team, step, attack);
+    case 'compost':
+      return paintCompost(p, step);
+    case 'soldier':
+    case 'archer':
+    case 'bishop':
+    case 'stretch':
+    case 'triblade':
+    case 'clerk':
+    case 'tank':
+      return paintPea(p, card, team, step, attack, dir);
+    default: {
+      const unknown: never = card;
+      return unknown;
+    }
   }
+}
+
+function paintPea(
+  p: Pen,
+  card: 'soldier' | 'archer' | 'bishop' | 'stretch' | 'triblade' | 'clerk' | 'tank',
+  team: string,
+  step: number,
+  attack: boolean,
+  dir: number,
+) {
   const r = card === 'tank' ? 8 : 6;
   const cy = card === 'tank' ? -2 : -3;
   legs(p, step, card === 'tank' ? 5 : 3);
@@ -161,16 +241,203 @@ function paint(p: Pen, card: CardId, team: string, step: number, attack: boolean
     p.rect(6, cy - 1, 5, 7, STEEL);
     p.rect(6, cy - 1, 5, 2, RED);
     p.dot(8, cy + 3, GOLD);
-  } else if (card === 'tank') {
+  } else {
     p.rect(-4, cy - r - 2, 3, 3, GOLD);
     p.rect(-1, cy - r - 5, 3, 6, GOLD);
     p.rect(2, cy - r - 2, 3, 3, GOLD);
     p.rect(-6, cy + 2, 12, 3, '#f4e1b5');
     p.dot(-4, cy + 3, GOLD);
   }
-  if (attack && card !== 'tank') {
-    p.rect(5, cy, 4, 2, P3);
-  }
+  if (attack && card !== 'tank') p.rect(5, cy, 4, 2, P3);
+}
+
+function paintMeteor(p: Pen) {
+  p.blob(0, -1, 8, INK);
+  p.blob(-1, -2, 7, '#3c096c');
+  p.blob(-2, -3, 4, '#c77dff');
+  p.dot(-4, -4, CREAM);
+  p.rect(-10, 2, 5, 2, GOLD);
+  p.rect(6, 5, 4, 2, RED);
+  p.rect(-6, 6, 3, 2, P2);
+}
+
+function paintPawn(p: Pen, team: string, step: number) {
+  const bob = step % 2;
+  p.rect(-5, 4, 3, 5, INK);
+  p.rect(2, 4 + bob, 3, 5, INK);
+  p.rect(-6, 2, 12, 3, team);
+  p.rect(-5, -2, 10, 5, CREAM);
+  p.rect(-3, -6, 6, 5, '#e7e2d4');
+  p.blob(0, -9, 4, INK);
+  p.blob(0, -10, 3, CREAM);
+  p.dot(-2, -10, INK);
+  p.dot(1, -10, INK);
+}
+
+function paintQueen(p: Pen, team: string, step: number, dir: number) {
+  const bob = step % 2;
+  legs(p, step, 4);
+  p.rect(-7, -6 + bob, 14, 12, '#5a189a');
+  p.rect(-6, -5 + bob, 12, 4, '#c77dff');
+  p.rect(-5, -1 + bob, 10, 2, team);
+  p.blob(0, -12 + bob, 5, INK);
+  p.blob(0, -13 + bob, 4, P2);
+  eyes(p, -12 + bob, false);
+  p.rect(-7, -18 + bob, 3, 5, GOLD);
+  p.rect(-2, -20 + bob, 4, 7, GOLD);
+  p.rect(4, -18 + bob, 3, 5, GOLD);
+  p.dot(-6, -18 + bob, CREAM);
+  p.dot(0, -20 + bob, CREAM);
+  p.dot(5, -18 + bob, CREAM);
+  p.rect(dir === -1 ? -12 : 8, -8 + bob, 3, 10, GOLD);
+  p.blob(dir === -1 ? -11 : 9, -10 + bob, 2, '#c77dff');
+}
+
+function paintKinglet(p: Pen, team: string, step: number) {
+  const bob = step % 2;
+  legs(p, step, 4);
+  p.blob(0, -4 + bob, 7, INK);
+  p.blob(0, -5 + bob, 6, '#7dba6a');
+  p.rect(-4, -2 + bob, 8, 2, team);
+  eyes(p, -5 + bob, false);
+  p.rect(-4, -1 + bob, 8, 6, CREAM);
+  p.rect(-1, -1 + bob, 2, 6, RED);
+  p.rect(-4, 1 + bob, 8, 2, RED);
+  p.rect(-6, -14 + bob, 3, 4, GOLD);
+  p.rect(-1, -16 + bob, 3, 6, GOLD);
+  p.rect(3, -14 + bob, 3, 4, GOLD);
+  p.rect(-1, -12 + bob, 3, 3, GOLD);
+}
+
+function paintButter(p: Pen, step: number) {
+  const bob = step % 2;
+  p.rect(-8, 2, 16, 3, WOOD);
+  p.rect(-7, -6 + bob, 14, 8, '#e6b800');
+  p.rect(-7, -6 + bob, 14, 2, '#fff3bf');
+  p.rect(-5, -4 + bob, 4, 2, '#fff3bf');
+  p.rect(2, 0 + bob, 3, 2, '#c4920a');
+  p.rect(4, 2, 2, 3, '#e6b800');
+}
+
+function paintJester(p: Pen, team: string, step: number, dir: number) {
+  const bob = step % 2;
+  legs(p, step, 3);
+  p.rect(-7, -8 + bob, 7, 12, '#7b2cbf');
+  p.rect(0, -8 + bob, 7, 12, GOLD);
+  p.rect(-7, -2 + bob, 14, 2, team);
+  p.blob(0, -12 + bob, 4, INK);
+  p.blob(-2, -13 + bob, 2, '#7b2cbf');
+  p.blob(2, -13 + bob, 2, GOLD);
+  p.dot(-2, -12 + bob, CREAM);
+  p.dot(2, -12 + bob, CREAM);
+  p.rect(-10, -16 + bob, 4, 6, '#7b2cbf');
+  p.rect(-2, -18 + bob, 4, 7, GOLD);
+  p.rect(6, -15 + bob, 4, 6, RED);
+  p.blob(-8, -17 + bob, 2, GOLD);
+  p.blob(0, -19 + bob, 2, RED);
+  p.blob(8, -16 + bob, 2, '#7b2cbf');
+  p.rect(dir === -1 ? -4 : 2, -6 + bob, 3, 2, INK);
+}
+
+function paintFence(p: Pen, team: string, step: number) {
+  const bob = step % 2;
+  p.rect(-12, -8 + bob, 3, 16, WOOD);
+  p.rect(-4, -12 + bob, 3, 20, '#6b3e26');
+  p.rect(4, -8 + bob, 3, 16, WOOD);
+  p.rect(10, -11 + bob, 3, 18, '#6b3e26');
+  p.rect(-12, -2 + bob, 25, 3, '#a97142');
+  p.rect(-12, 4 + bob, 25, 2, team);
+  p.blob(-1, -6 + bob, 3, P1);
+  p.dot(-2, -7 + bob, INK);
+  p.dot(0, -7 + bob, INK);
+  p.rect(-12, -10 + bob, 3, 2, WOOD);
+  p.rect(-4, -14 + bob, 3, 2, '#6b3e26');
+  p.rect(4, -10 + bob, 3, 2, WOOD);
+  p.rect(10, -13 + bob, 3, 2, '#6b3e26');
+}
+
+function paintWhistle(p: Pen, team: string, step: number, dir: number) {
+  const bob = step % 2;
+  legs(p, step, 3);
+  p.rect(-6, -8 + bob, 12, 3, INK);
+  p.rect(-6, -5 + bob, 12, 3, CREAM);
+  p.rect(-6, -2 + bob, 12, 3, INK);
+  p.rect(-6, 1 + bob, 12, 3, CREAM);
+  p.rect(-6, 3 + bob, 12, 2, team);
+  p.blob(0, -12 + bob, 5, INK);
+  p.blob(0, -13 + bob, 4, P2);
+  eyes(p, -12 + bob, false);
+  p.rect(dir === -1 ? -9 : 4, -12 + bob, 5, 2, STEEL);
+  p.blob(dir === -1 ? -10 : 9, -11 + bob, 2, STEEL);
+  p.rect(dir === -1 ? -14 : 10, -14 + bob, 3, 1, P3);
+  p.rect(dir === -1 ? -15 : 12, -11 + bob, 3, 1, P3);
+}
+
+function paintCatapult(p: Pen, team: string, step: number, dir: number) {
+  const bob = step % 2;
+  const arm = dir === -1 ? -1 : 1;
+  p.rect(-10, 4, 20, 3, WOOD);
+  p.rect(-8, -4, 3, 8, '#6b3e26');
+  p.rect(5, -4, 3, 8, '#6b3e26');
+  p.rect(-8, -2, 16, 2, team);
+  p.rect(arm === -1 ? -12 : 2, -10 + bob, 12, 2, WOOD);
+  p.blob(arm === -1 ? -12 : 12, -12 + bob, 4, '#4caf50');
+  p.blob(arm === -1 ? -13 : 11, -13 + bob, 2, '#2e7d32');
+  p.rect(arm === -1 ? -10 : 8, -16 + bob, 3, 3, '#81c784');
+  p.blob(-2, -6, 3, P1);
+  p.dot(-3, -7, INK);
+  p.dot(-1, -7, INK);
+}
+
+function paintPickle(p: Pen, team: string, step: number) {
+  const bob = step % 2;
+  p.rect(-3, 6, 2, 4, INK);
+  p.rect(1, 6 + bob, 2, 4, INK);
+  p.rect(-4, -14 + bob, 8, 20, '#1b4332');
+  p.rect(-3, -16 + bob, 6, 18, '#2d6a4f');
+  p.rect(-2, -12 + bob, 4, 10, '#40916c');
+  p.dot(-2, -14 + bob, '#95d5b2');
+  p.dot(1, -8 + bob, '#95d5b2');
+  p.dot(-1, -2 + bob, '#95d5b2');
+  p.rect(-3, -4 + bob, 6, 2, team);
+  p.dot(-2, -8 + bob, CREAM);
+  p.dot(1, -8 + bob, CREAM);
+  p.dot(-2, -7 + bob, INK);
+  p.dot(1, -7 + bob, INK);
+  p.rect(-1, -18 + bob, 2, 3, '#95d5b2');
+}
+
+function paintDizzy(p: Pen, team: string, step: number, attack: boolean) {
+  const spin = step % 2 ? 2 : -2;
+  legs(p, step, 3);
+  p.blob(spin, -4, 7, INK);
+  p.blob(spin, -5, 6, '#e85d04');
+  p.blob(spin - 2, -7, 3, '#ffba08');
+  p.rect(-5, -2, 10, 2, team);
+  p.rect(-4 + spin, -6, 3, 3, CREAM);
+  p.rect(1 + spin, -6, 3, 3, CREAM);
+  p.dot(-3 + spin, -5, INK);
+  p.dot(2 + spin, -5, INK);
+  p.rect(-4 + spin, -4, 2, 1, '#e85d04');
+  p.rect(2 + spin, -4, 2, 1, '#e85d04');
+  p.rect(-12, -8, 4, 2, P3);
+  p.rect(8, -2, 4, 2, P3);
+  if (attack) p.rect(-3, 0, 6, 2, INK);
+}
+
+function paintCompost(p: Pen, step: number) {
+  const bob = step % 2;
+  p.blob(0, 0, 8, '#4a3728');
+  p.blob(-2, -1, 6, '#6b4a2e');
+  p.blob(2, 1, 4, '#3d5a2a');
+  p.rect(-6, -4 + bob, 6, 2, GOLD);
+  p.rect(-4, -6 + bob, 2, 2, GOLD);
+  p.rect(2, -3, 4, 4, RED);
+  p.rect(3, -5, 2, 2, '#6b4a2e');
+  p.dot(-8, -8 + bob, INK);
+  p.dot(7, -7 + bob, INK);
+  p.rect(-8, -6 + bob, 2, 1, P3);
+  p.rect(7, -5 + bob, 2, 1, P3);
 }
 
 function legs(p: Pen, step: number, spread: number) {
@@ -241,6 +508,8 @@ function paintRook(p: Pen, team: string, step: number, dir: number) {
 let arena: HTMLCanvasElement | null = null;
 
 export function arenaBackground(): HTMLCanvasElement {
+  const tiled = tiledArena();
+  if (tiled) return tiled;
   if (arena) return arena;
   const c = document.createElement('canvas');
   c.width = ARENA_W;

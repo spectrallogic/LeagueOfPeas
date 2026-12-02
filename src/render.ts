@@ -20,6 +20,7 @@ import {
   type Rect,
 } from './layout';
 import type { Sim, Unit } from './sim';
+import { blit, cardBitmap, faceBitmap, logoBitmap, spellBitmap, towerBitmap, unitBitmap } from './sheets';
 import { arenaBackground, portrait, unitSprite, type FaceId } from './sprites';
 import { ARENA_H, ARENA_W, COLS, ROWS, CELL_W, CELL_H, flip, type PlayerId } from './world';
 
@@ -65,6 +66,7 @@ export interface FrameModel {
   qr: CanvasImageSource | null;
   roomPretty: string;
   status: string;
+  debug: string;
   toast: string;
   caption: string;
   particles: Particle[];
@@ -102,26 +104,29 @@ export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
 }
 
 function drawTitle(ctx: CanvasRenderingContext2D, m: FrameModel) {
-  drawText(ctx, 'LEAGUE OF', VW / 2, 36, 3, '#d8ffe6', 'center');
-  drawText(ctx, 'PEAS', VW / 2, 68, 8, '#ffc857', 'center');
-  const hero = unitSprite('stretch', 0, Math.floor(m.now * 2) % 2, 2, true);
+  const logo = logoBitmap();
+  if (logo) blit(ctx, logo, 0, 70, 2, 250, Math.round(250 * (logo.frameH / logo.frameW)));
+  else {
+    drawText(ctx, 'LEAGUE OF', VW / 2, 36, 3, '#d8ffe6', 'center');
+    drawText(ctx, 'PEAS', VW / 2, 68, 8, '#ffc857', 'center');
+  }
   const bob = Math.sin(m.now * 2.2) * 6;
+  const heroY = logo ? 168 : 150;
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
-  ctx.ellipse(195, 430, 70, 14, 0, 0, Math.PI * 2);
+  ctx.ellipse(195, heroY + 250, 70, 14, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.drawImage(hero, 55, 150 + bob, 280, 310);
+  drawActor(ctx, 'stretch', 0, Math.floor(m.now * 6) % 2 === 0 ? 1 : 2, 95, heroY + bob, 200, 220);
   for (let i = 0; i < 4; i++) {
-    const spr = unitSprite(i % 2 ? 'knight' : 'soldier', i % 2 ? 1 : 0, (Math.floor(m.now * 3) + i) % 2, 1, true);
     const x = i < 2 ? 8 : 330;
     const y = 250 + (i % 2) * 70 + Math.sin(m.now * 2 + i) * 6;
-    ctx.drawImage(spr, x, y, 52, 58);
+    drawActor(ctx, i % 2 ? 'knight' : 'soldier', i % 2 ? 1 : 0, 1 + ((Math.floor(m.now * 3) + i) % 2), x, y, 52, 58);
   }
   drawText(ctx, 'VERY SERIOUS PEA VIOLENCE', VW / 2, 448, 1, '#b7e4c7', 'center');
   FACES.forEach((face, i) => {
     const r = faceSlot(i);
     panel(ctx, r, m.face === face ? '#1d4a32' : '#102216', m.face === face ? '#ffc857' : '#3d6b4f');
-    ctx.drawImage(portrait(face, Math.floor(m.now * 3 + i) % 4), r.x + 10, r.y - 6, 40, 44);
+    drawFace(ctx, face, r.x + 8, r.y - 8, 44, 44);
   });
   button(ctx, TITLE.battle, 'BATTLE CPU', 'go');
   button(ctx, TITLE.host, 'CREATE MATCH', 'alt');
@@ -162,7 +167,7 @@ function drawDeck(ctx: CanvasRenderingContext2D, m: FrameModel) {
   FACES.forEach((face, i) => {
     const r = { x: 28 + i * 68, y: 96, w: 60, h: 40 };
     panel(ctx, r, m.face === face ? '#1d4a32' : '#102216', m.face === face ? '#ffc857' : '#3d6b4f');
-    ctx.drawImage(portrait(face, Math.floor(m.now * 3 + i) % 4), r.x + 12, r.y - 4, 36, 42);
+    drawFace(ctx, face, r.x + 10, r.y - 2, 40, 40);
   });
   ctx.save();
   ctx.beginPath();
@@ -173,8 +178,7 @@ function drawDeck(ctx: CanvasRenderingContext2D, m: FrameModel) {
     if (r.y + r.h < DECK_CLIP.y0 || r.y > DECK_CLIP.y1) return;
     const copies = m.deck.filter((c) => c === id).length;
     panel(ctx, r, copies ? '#1d4a32' : '#15261c', copies ? '#ffc857' : '#3d6b4f');
-    const spr = unitSprite(id, 0, 0, copies > 1 ? 2 : 1, true);
-    ctx.drawImage(spr, r.x + 2, r.y + 4, 40, 46);
+    drawCardArt(ctx, id, r.x + 4, r.y + 6, 40, 40);
     drawText(ctx, CARDS[id].name, r.x + 46, r.y + 8, 1, '#f4fff6');
     drawText(ctx, `${CARDS[id].cost} ELIXIR`, r.x + 46, r.y + 26, 1, '#c77dff');
     drawText(ctx, copies ? `X${copies}` : 'TAP', r.x + 46, r.y + 42, 1, copies ? '#ffc857' : '#8fb89a');
@@ -196,7 +200,8 @@ function drawLobby(ctx: CanvasRenderingContext2D, m: FrameModel) {
   if (m.qr) ctx.drawImage(m.qr, LOBBY.qr.x + 10, LOBBY.qr.y + 10, LOBBY.qr.w - 20, LOBBY.qr.h - 20);
   else drawText(ctx, 'GROWING QR', VW / 2, LOBBY.qr.y + 96, 2, '#1b4332', 'center');
   drawText(ctx, m.roomPretty || '......', VW / 2, 420, 5, '#f4fff6', 'center');
-  wrap(ctx, m.status, 40, 480, 310, 1, '#b7e4c7');
+  wrap(ctx, m.status, 40, 470, 310, 1, '#b7e4c7');
+  drawText(ctx, m.debug, VW / 2, 528, 1, '#8fb89a', 'center');
   button(ctx, LOBBY.copy, 'COPY LINK', 'alt');
   button(ctx, LOBBY.share, 'SHARE', 'go');
   button(ctx, LOBBY.cancel, 'CANCEL', 'ghost');
@@ -204,11 +209,11 @@ function drawLobby(ctx: CanvasRenderingContext2D, m: FrameModel) {
 
 function drawJoin(ctx: CanvasRenderingContext2D, m: FrameModel) {
   drawText(ctx, 'JOIN A BRAWL', VW / 2, 80, 3, '#ffc857', 'center');
-  const spr = unitSprite('knight', 1, Math.floor(m.now * 2) % 2, 1, true);
-  ctx.drawImage(spr, 155, 140, 80, 90);
+  drawActor(ctx, 'knight', 1, 1 + (Math.floor(m.now * 4) % 2), 155, 140, 80, 90);
   if (m.joinAuto) {
     drawText(ctx, m.roomPretty, VW / 2, 250, 4, '#f4fff6', 'center');
-    wrap(ctx, m.status, 36, 320, 318, 2, m.joinFailed ? '#ffb3c1' : '#d8ffe6');
+    wrap(ctx, m.status, 36, 310, 318, 2, m.joinFailed ? '#ffb3c1' : '#d8ffe6');
+    drawText(ctx, m.debug, VW / 2, 390, 1, '#8fb89a', 'center');
     if (m.joinFailed) button(ctx, JOIN.retry, 'RETRY', 'go');
   } else {
     drawText(ctx, 'ROOM CODE', VW / 2, 260, 2, '#b7e4c7', 'center');
@@ -226,15 +231,9 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     const mag = m.shake * 6;
     ctx.translate(Math.sin(m.now * 40) * mag, Math.cos(m.now * 35) * mag);
   }
-  drawText(ctx, clock(sim), VW / 2, 8, 2, sim.phase === 'ot' ? '#ff5d73' : '#f4fff6', 'center');
-  drawText(ctx, m.oppName, 70, 6, 1, '#8fb89a');
-  drawText(ctx, sim.elixir[m.me === 0 ? 1 : 0].toFixed(0), 118, 18, 1, '#c77dff');
-  crowns(ctx, 8, 22, sim.crowns(m.me === 0 ? 1 : 0));
-  crowns(ctx, 300, 22, sim.crowns(m.me));
-  button(ctx, MATCH.leave, 'EXIT', 'ghost', 1);
-  button(ctx, MATCH.mute, m.muted ? 'OFF' : 'SFX', 'ghost', 1);
-
-  ctx.drawImage(arenaBackground(), ARENA.x, ARENA.y);
+  const garden = arenaBackground();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(garden, ARENA.x, ARENA.y, ARENA_W, ARENA_H);
   riverShine(ctx, m.now);
   if (m.drag && (m.drag.card === 'knight' || m.drag.card === 'bishop' || m.drag.card === 'rook')) {
     ctx.save();
@@ -260,15 +259,16 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
 
   for (const spell of sim.spells) {
     const p = toScreen(spell.x, spell.y, m.me);
-    const k = Math.min(1, spell.age / spell.delay);
+    const k = Math.min(1, spell.age / Math.max(0.05, spell.delay));
+    const frame = !spell.done ? (k < 0.72 ? 0 : 1) : spell.age - spell.delay < 0.18 ? 2 : 3;
+    const bmp = spellBitmap(spell.card);
+    const rad = spell.r * (0.55 + k * 0.5);
+    if (bmp) blit(ctx, bmp, frame, p.x - rad, p.y - rad, rad * 2, rad * 2);
     ctx.beginPath();
     ctx.arc(p.x, p.y, spell.r * (0.4 + k * 0.6), 0, Math.PI * 2);
     ctx.strokeStyle = spell.done ? '#d8ffe6' : '#c77dff';
-    ctx.lineWidth = spell.done ? 6 : 3;
+    ctx.lineWidth = spell.done ? 4 : 2;
     ctx.stroke();
-    ctx.fillStyle = spell.done ? 'rgba(180,255,120,0.35)' : 'rgba(199,125,255,0.15)';
-    ctx.fill();
-    if (!spell.done) drawText(ctx, 'FART?', p.x, p.y - 8, 1, '#f4fff6', 'center');
   }
 
   const draws: { y: number; fn: () => void }[] = [];
@@ -276,7 +276,7 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     const p = toScreen(t.x, t.y, m.me);
     draws.push({
       y: p.y,
-      fn: () => drawTower(ctx, p.x, p.y, t.kind, t.owner === m.me, t.alive, t.awake, t.hitFlash, t.hp / t.maxHp, m.now),
+      fn: () => drawTower(ctx, p.x, p.y, t.kind, t.owner, t.alive, t.awake, t.hitFlash, t.hp / t.maxHp, m.now),
     });
   }
   for (const u of sim.units) {
@@ -317,8 +317,7 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
 
   if (m.drag) {
     ctx.globalAlpha = 0.85;
-    const spr = unitSprite(m.drag.card, 0, 0, m.drag.tier, true);
-    ctx.drawImage(spr, m.drag.x - 28, m.drag.y - 40, 56, 64);
+    drawCardArt(ctx, m.drag.card, m.drag.x - 28, m.drag.y - 48, 56, 56);
     ctx.globalAlpha = 1;
     if (!m.drag.legal) drawText(ctx, 'NOPE', m.drag.x, m.drag.y - 48, 1, '#ff5d73', 'center');
   }
@@ -336,11 +335,18 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
   }
   ctx.restore();
 
+  drawText(ctx, clock(sim), VW / 2, 8, 2, sim.phase === 'ot' ? '#ff5d73' : '#f4fff6', 'center');
+  drawText(ctx, m.oppName, 70, 6, 1, '#8fb89a');
+  drawText(ctx, sim.elixir[m.me === 0 ? 1 : 0].toFixed(0), 118, 18, 1, '#c77dff');
+  crowns(ctx, 8, 22, sim.crowns(m.me === 0 ? 1 : 0));
+  crowns(ctx, 300, 22, sim.crowns(m.me));
+  button(ctx, MATCH.leave, 'EXIT', 'ghost', 1);
+  button(ctx, MATCH.mute, m.muted ? 'OFF' : 'SFX', 'ghost', 1);
+
   panel(ctx, { x: 0, y: 640, w: VW, h: VH - 640 }, '#0d1b12', '#1b4332');
   const next = sim.queues[m.me][0];
   if (next) {
-    const spr = unitSprite(next.card, 0, 0, next.tier, true);
-    ctx.drawImage(spr, MATCH.next.x, MATCH.next.y, MATCH.next.w, MATCH.next.h);
+    drawCardArt(ctx, next.card, MATCH.next.x + 2, MATCH.next.y + 16, 46, 46);
   }
   drawText(ctx, 'NEXT', MATCH.next.x + MATCH.next.w / 2, MATCH.next.y - 12, 1, '#8fb89a', 'center');
   sim.hands[m.me].forEach((card, i) => {
@@ -348,8 +354,7 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     const playable = sim.phase === 'reg' || sim.phase === 'ot';
     const afford = sim.elixir[m.me] >= playCost(card.card, true);
     panel(ctx, r, afford && playable ? '#1b3024' : '#121a14', card.tier === 2 ? '#ffc857' : '#3d6b4f');
-    const spr = unitSprite(card.card, 0, 0, card.tier, true);
-    ctx.drawImage(spr, r.x + 10, r.y + 16, 56, 64);
+    drawCardArt(ctx, card.card, r.x + 12, r.y + 18, 52, 52);
     ctx.fillStyle = '#5a189a';
     ctx.fillRect(r.x + 4, r.y + 4, 16, 16);
     drawText(ctx, String(CARDS[card.card].cost), r.x + 7, r.y + 6, 1, '#f4fff6', 'left', false);
@@ -403,19 +408,77 @@ function drawOverlay(ctx: CanvasRenderingContext2D, m: FrameModel) {
   button(ctx, END.menu, 'MENU', 'ghost');
 }
 
+function drawActor(
+  ctx: CanvasRenderingContext2D,
+  card: CardId,
+  owner: 0 | 1,
+  frame: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const bmp = unitBitmap(card);
+  ctx.beginPath();
+  ctx.ellipse(x + w / 2, y + h - 6, w * 0.36, 6, 0, 0, Math.PI * 2);
+  ctx.fillStyle = owner === 0 ? '#e63946' : '#3ec6ff';
+  ctx.fill();
+  if (bmp) {
+    blit(ctx, bmp, frame, x, y, w, h);
+    return;
+  }
+  ctx.drawImage(unitSprite(card, owner, frame >= 3 ? 4 : frame, 1, true), x, y, w, h);
+}
+
+function drawCardArt(ctx: CanvasRenderingContext2D, card: CardId, x: number, y: number, w: number, h: number) {
+  const bmp = cardBitmap(card);
+  if (bmp) {
+    blit(ctx, bmp, 0, x, y, w, h);
+    return;
+  }
+  ctx.drawImage(unitSprite(card, 0, 0, 1, true), x, y, w, h);
+}
+
+function drawFace(ctx: CanvasRenderingContext2D, face: string, x: number, y: number, w: number, h: number) {
+  const bmp = faceBitmap(face);
+  if (bmp) {
+    blit(ctx, bmp, 0, x, y, w, h);
+    return;
+  }
+  const id = (face === 'captain' || face === 'clerk' || face === 'knight' || face === 'queen' || face === 'cpu' ? face : 'sprout') as FaceId;
+  ctx.drawImage(portrait(id, 0), x, y, w, h);
+}
+
 function drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, m: FrameModel) {
-  const frame = u.attackAnim > 0 ? 4 : Math.floor(m.now * 8 + u.uid) % 4;
-  const spr = unitSprite(u.card, u.owner === m.me ? 0 : 1, frame, u.tier, u.owner === m.me);
+  const moving = (u.x - u.px) * (u.x - u.px) + (u.y - u.py) * (u.y - u.py) > 0.25;
+  const sheetFrame = u.attackAnim > 0 ? 3 : moving ? 1 + (Math.floor(m.now * 8 + u.uid) % 2) : 0;
+  const proceduralFrame = u.attackAnim > 0 ? 4 : Math.floor(m.now * 8 + u.uid) % 4;
   const dead = u.alive ? 0 : Math.min(1, u.deadT / 0.7);
   const hop = u.hopT > 0 ? Math.sin((1 - u.hopT / 0.32) * Math.PI) * 22 : 0;
-  const scale = u.card === 'podlings' ? 48 : u.tier === 2 ? 80 : 68;
+  const scale = u.card === 'podlings' ? 46 : u.tier === 2 ? 72 : 58;
   ctx.save();
   ctx.globalAlpha = 1 - dead;
   ctx.translate(x, y - hop);
   ctx.scale(1 + dead * 0.4, 1 - dead * 0.5);
-  if (u.hitFlash > 0) ctx.filter = 'brightness(3)';
-  ctx.drawImage(spr, -scale / 2, -scale + 8, scale, scale * 1.12);
+  ctx.beginPath();
+  ctx.ellipse(0, 2, scale * 0.42, scale * 0.15, 0, 0, Math.PI * 2);
+  ctx.fillStyle = u.owner === 0 ? '#e63946' : '#3ec6ff';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = u.owner === 0 ? '#ffd6dc' : '#e7f8ff';
+  ctx.stroke();
+  if (u.hitFlash > 0) ctx.filter = 'brightness(2.2)';
+  const bmp = unitBitmap(u.card);
+  if (bmp) blit(ctx, bmp, sheetFrame, -scale / 2, -scale + 6, scale, scale);
+  else {
+    const spr = unitSprite(u.card, u.owner, proceduralFrame, u.tier, u.owner === m.me);
+    ctx.drawImage(spr, -scale / 2, -scale + 6, scale, scale);
+  }
   ctx.filter = 'none';
+  if (u.tier === 2) {
+    ctx.fillStyle = '#ffc857';
+    ctx.fillRect(-4, -scale - 2, 8, 4);
+  }
   if (u.card === 'stretch' && u.attackAnim > 0) {
     const aim = toScreen(u.aimX, u.aimY, m.me);
     ctx.strokeStyle = '#3eaf6d';
@@ -440,46 +503,45 @@ function drawTower(
   x: number,
   y: number,
   kind: 'princess' | 'king',
-  mine: boolean,
+  owner: 0 | 1,
   alive: boolean,
   awake: boolean,
   flash: number,
   hp: number,
   now: number,
 ) {
-  const w = kind === 'king' ? 54 : 42;
-  const h = kind === 'king' ? 64 : 52;
+  const bmp = towerBitmap(kind, owner);
+  const w = kind === 'king' ? 72 : 68;
+  const h = kind === 'king' ? 84 : 88;
   ctx.save();
-  if (flash > 0) ctx.filter = 'brightness(2.4)';
-  ctx.fillStyle = '#2b2622';
-  ctx.fillRect(x - w / 2, y - h, w, h);
-  ctx.fillStyle = alive ? '#8d8178' : '#4a433c';
-  ctx.fillRect(x - w / 2 + 3, y - h + 3, w - 6, h - 6);
-  ctx.fillStyle = '#d4c8bc';
-  for (let row = 0; row < 4; row++) ctx.fillRect(x - w / 2 + 6, y - h + 8 + row * 12, w - 12, 3);
-  const flag = mine ? '#e63946' : '#3ec6ff';
-  const wave = Math.sin(now * 4 + x) * 3;
-  ctx.fillStyle = '#6b4a2e';
-  ctx.fillRect(x - 1, y - h - 16, 3, 16);
-  ctx.fillStyle = flag;
-  ctx.fillRect(x + 2, y - h - 16 + wave * 0.2, 12 + wave, 8);
-  if (kind === 'king') {
-    ctx.fillStyle = '#ffc857';
-    ctx.fillRect(x - 8, y - h - 8, 4, 6);
-    ctx.fillRect(x - 2, y - h - 12, 4, 10);
-    ctx.fillRect(x + 4, y - h - 8, 4, 6);
+  if (!alive) ctx.globalAlpha = 0.45;
+  if (flash > 0) ctx.filter = 'brightness(2.2)';
+  if (bmp) {
+    blit(ctx, bmp, 0, x - w / 2, y - h, w, h);
+  } else {
+    ctx.filter = 'none';
+    ctx.fillStyle = '#2b2622';
+    ctx.fillRect(x - w / 2, y - h, w, h);
+    ctx.fillStyle = alive ? '#8d8178' : '#4a433c';
+    ctx.fillRect(x - w / 2 + 3, y - h + 3, w - 6, h - 6);
+    const flag = owner === 0 ? '#e63946' : '#3ec6ff';
+    const wave = Math.sin(now * 4 + x) * 3;
+    ctx.fillStyle = '#6b4a2e';
+    ctx.fillRect(x - 1, y - h - 16, 3, 16);
+    ctx.fillStyle = flag;
+    ctx.fillRect(x + 2, y - h - 16 + wave * 0.2, 12 + wave, 8);
+    if (alive && awake) {
+      const spr = unitSprite('archer', owner, Math.floor(now * 4) % 2, 1, true);
+      ctx.drawImage(spr, x - 16, y - h - 28, 32, 36);
+    }
   }
-  if (alive && awake) {
-    const spr = unitSprite('archer', mine ? 0 : 1, Math.floor(now * 4) % 2, 1, mine);
-    ctx.drawImage(spr, x - 16, y - h - 28, 32, 36);
-  } else if (alive && kind === 'king') {
-    drawText(ctx, 'Z', x + 16, y - h - 10, 1, '#f4fff6');
-  }
+  ctx.filter = 'none';
   ctx.restore();
   if (!alive) return;
+  if (alive && !awake && kind === 'king') drawText(ctx, 'Z', x + w / 2 - 8, y - h + 8, 1, '#f4fff6');
   ctx.fillStyle = '#07140c';
   ctx.fillRect(x - w / 2, y + 4, w, 5);
-  ctx.fillStyle = mine ? '#80b918' : '#ff5d73';
+  ctx.fillStyle = owner === 0 ? '#e63946' : '#3ec6ff';
   ctx.fillRect(x - w / 2, y + 4, w * Math.max(0, hp), 5);
 }
 
@@ -555,7 +617,7 @@ const NICK: Record<string, string> = {
 function drawRival(ctx: CanvasRenderingContext2D, m: FrameModel) {
   const r = MATCH.rival;
   const face = (FACES.includes(m.rivalFace as (typeof FACES)[number]) || m.rivalFace === 'cpu' ? m.rivalFace : 'cpu') as FaceId;
-  ctx.drawImage(portrait(face, Math.floor(m.now * 4) % 4), r.x, r.y, r.w, r.h);
+  drawFace(ctx, face, r.x, r.y, r.w, r.h);
   if (!m.rivalLine) return;
   const bubble = { x: 236, y: 40, w: 148, h: 26 };
   panel(ctx, bubble, '#1b3024', '#ffc857');

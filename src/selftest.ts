@@ -1,6 +1,7 @@
 import './ai';
-import { DEFAULT_DECK } from './cards';
+import { CARD_LIST, DEFAULT_DECK } from './cards';
 import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode } from './room';
+import { parseManifest, parsePack, selectAssets } from './sheets';
 import { DT, Sim } from './sim';
 import { Session, type NetMsg } from './session';
 
@@ -174,8 +175,46 @@ function testRooms() {
   assert(explainPeerError(new Error('Timed out reaching the host.')).includes('Retry'), 'timeout copy');
 }
 
+function testSheets() {
+  const parsed = parseManifest({
+    _readme: 'ignore me',
+    soldier: { file: 'soldier.png', frameW: 64, frameH: 72, frames: 8 },
+    nope: { file: '../secret.png', frameW: 8, frameH: 8, frames: 1 },
+    bad: { file: 'bad.png', frameW: 0, frameH: 8, frames: 1 },
+    sheets: { soldier: { file: 'nested.png', frameW: 8, frameH: 8, frames: 1 } },
+  });
+  assert(parsed.soldier?.file === 'soldier.png', 'sheet file');
+  assert(parsed.soldier?.frames === 8, 'sheet frames');
+  assert(!parsed.nope, 'reject paths outside the sprites folder');
+  assert(!parsed.bad, 'reject empty frames');
+  assert(!parsed.sheets, 'a sheets key is not itself a sprite');
+  const wrapped = parseManifest({
+    sheets: { jester: { file: 'jester.png', frameW: 32, frameH: 32, frames: 4 } },
+  });
+  assert(wrapped.jester?.frameW === 32, 'wrapped manifest');
+  assert(CARD_LIST.length === 22, 'card count');
+  assert(new Set(CARD_LIST).size === CARD_LIST.length, 'card ids are unique');
+  const pack = parsePack({
+    assets: [
+      { file: 'units/soldier.png', kind: 'unit', frame_w: 64, frame_h: 64, frames: 4, card_id: 'soldier' },
+      { file: 'units_hd/soldier@2x.png', kind: 'unit_hd', frame_w: 128, frame_h: 128, frames: 4, card_id: 'soldier' },
+      { file: 'cards/soldier.png', kind: 'card_portrait', frame_w: 96, frame_h: 96, frames: 1, card_id: 'soldier' },
+      { file: 'towers/tower_archer.png', kind: 'tower_archer', frame_w: 48, frame_h: 48, frames: 4 },
+      { file: '../secret.png', kind: 'unit', frame_w: 64, frame_h: 64, frames: 4, card_id: 'pawn' },
+    ],
+  });
+  assert(pack.length === 4, 'pack skips paths that leave the sprites folder');
+  const hi = selectAssets(pack, true).map((a) => a.file);
+  assert(hi.includes('units_hd/soldier@2x.png') && !hi.includes('units/soldier.png'), 'hd phones skip the 1x unit');
+  assert(hi.includes('cards/soldier.png'), 'card portraits have no hd twin');
+  assert(!hi.some((f) => f.includes('tower_archer')), 'archer strip is not drawn on top of the tower');
+  const lo = selectAssets(pack, false).map((a) => a.file);
+  assert(lo.includes('units/soldier.png') && !lo.includes('units_hd/soldier@2x.png'), 'low dpr uses the 64px strip');
+}
+
 function main() {
   testRooms();
+  testSheets();
   testPlainDeterminism();
   testMergeAndMeteor();
   testKnightAndRook();

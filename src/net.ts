@@ -1,9 +1,18 @@
 import Peer, { type DataConnection, type PeerError } from 'peerjs';
 import type { NetMsg } from './session';
 import { explainPeerError, iceConfig } from './room';
+import { PeaRelay } from './relay';
 
-const CONNECT_MS = 15000;
+const WEBRTC_MS = 5000;
 
+export type HostState = 'wait' | 'yes' | 'no';
+export type TransportName = 'webrtc' | 'relay' | 'none';
+
+/**
+ * Game messages prefer WebRTC when it opens within 5s.
+ * Otherwise they ride a public MQTT WebSocket, which does not care about NAT,
+ * AP isolation, or mDNS candidates.
+ */
 export class PeaLink {
   peer: Peer | null = null;
   conn: DataConnection | null = null;
@@ -11,103 +20,181 @@ export class PeaLink {
   onClose: () => void = () => {};
   onStatus: (s: string) => void = () => {};
   onBroker: () => void = () => {};
+  transport: TransportName = 'none';
+  hostState: HostState = 'wait';
+  relayLabel = '';
+  lastError = '';
+  private relay = new PeaRelay();
+  private locked = false;
   private wantBroker = false;
   private reviving = false;
+  private role: 'host' | 'guest' = 'guest';
   private vis = () => {
     if (document.visibilityState === 'visible') this.revive();
   };
 
+  debugLine(): string {
+    return `${this.transport} ${this.relayLabel || 'relay'} / host ${this.hostState} / ${this.lastError || 'ok'}`;
+  }
+
   async host(id: string): Promise<string> {
-    const config = await iceConfig();
+    this.role = 'host';
+    this.transport = 'relay';
+    await this.relay.connect(id, (msg) => this.deliver(msg, 'relay'));
+    this.relayLabel = this.relay.label;
+    try {
+      const openId = await this.openHostPeer(id);
+      this.hostState = openId === id ? 'yes' : 'no';
+      if (openId !== id) this.lastError = `peer id ${openId}`;
+    } catch (err) {
+      this.hostState = 'no';
+      this.lastError = explainPeerError(err);
+      this.dropPeer();
+    }
+    this.refresh();
+    return id;
+  }
+
+  async join(id: string): Promise<void> {
+    this.role = 'guest';
+    this.onStatus('Connecting to the host...');
+    await this.relay.connect(id, (msg) => this.deliver(msg, 'relay'));
+    this.relayLabel = this.relay.label;
+    this.transport = 'relay';
+    const webrtc = await this.tryWebRtc(id);
+    if (!webrtc) this.dropPeer();
+    if (!this.locked) this.transport = webrtc ? 'webrtc' : 'relay';
+    this.locked = true;
+    if (!webrtc) this.lastError = this.lastError || 'webrtc timed out';
+    this.onStatus(this.transport === 'webrtc' ? 'Connected over WebRTC.' : 'WebRTC missed. Using the relay.');
+    this.refresh();
+  }
+
+  private deliver(msg: NetMsg, via: 'webrtc' | 'relay') {
+    if (this.locked && via !== this.transport) return;
+    if (!this.locked) {
+      this.transport = via;
+      this.locked = true;
+      this.refresh();
+    }
+    this.onMessage(msg);
+  }
+
+  send(msg: NetMsg) {
+    if (!this.locked) {
+      this.relay.send(msg);
+      if (this.conn?.open) this.conn.send(msg);
+      return;
+    }
+    if (this.transport === 'webrtc' && this.conn?.open) {
+      this.conn.send(msg);
+      return;
+    }
+    this.transport = 'relay';
+    this.relay.send(msg);
+  }
+
+  private openHostPeer(id: string): Promise<string> {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const peer = new Peer(id, { debug: 0, config, pingInterval: 4000 });
-      this.attach(peer);
-      const timer = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error('The PeerJS broker did not answer.'));
-      }, 12000);
-      peer.on('open', (openId) => {
-        this.onBroker();
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        resolve(openId);
-      });
-      peer.on('connection', (conn) => this.accept(conn));
-      peer.on('error', (err) => {
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(timer);
-          reject(new Error(explainPeerError(err)));
-          return;
-        }
-        this.note(err);
-      });
+      void iceConfig()
+        .then((config) => {
+          let peer: Peer;
+          try {
+            peer = new Peer(id, { debug: 0, config, pingInterval: 4000 });
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error('webrtc blocked'));
+            return;
+          }
+          this.attach(peer);
+          const timer = window.setTimeout(() => finish(new Error('The PeerJS broker did not answer.')), 8000);
+          const finish = (err?: Error, openId?: string) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            if (err || !openId) reject(err ?? new Error('PeerJS did not open.'));
+            else resolve(openId);
+          };
+          peer.on('open', (openId) => {
+            this.onBroker();
+            finish(undefined, openId);
+          });
+          peer.on('connection', (conn) => this.accept(conn));
+          peer.on('error', (err) => {
+            this.wantBroker = false;
+            this.note(err);
+            if (!settled) finish(err instanceof Error ? err : new Error(explainPeerError(err)));
+          });
+        })
+        .catch((err) => reject(err instanceof Error ? err : new Error('Could not prepare WebRTC.')));
     });
   }
 
-  /** Try the host a few times. Broker misses retry quickly; a silent NAT path gets the full 15s. */
-  async join(id: string): Promise<void> {
-    let last = 'Could not reach the host.';
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      this.onStatus(attempt === 1 ? 'Connecting to the host...' : `Retrying the host (${attempt}/3)...`);
-      const timeout = attempt === 1 ? CONNECT_MS : 5000;
-      try {
-        await this.once(id, timeout);
-        return;
-      } catch (err) {
-        last = explainPeerError(err);
-        const type = typeof err === 'object' && err && 'type' in err ? String((err as { type: string }).type) : '';
-        const fast = type === 'peer-unavailable' || type === 'network' || type === 'socket-error' || type === 'server-error';
-        this.dropPeer();
-        if (!fast || attempt === 3) break;
-        await wait(700);
-      }
-    }
-    throw new Error(last);
-  }
-
-  private once(id: string, timeoutMs: number): Promise<void> {
-    return new Promise((resolve, reject) => {
+  /** Returns true only if a data channel opens within 5s. peer-unavailable fails fast. */
+  private tryWebRtc(id: string): Promise<boolean> {
+    return new Promise((resolve) => {
       let settled = false;
-      const finish = (err?: Error) => {
+      const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
-        if (err) reject(err);
-        else resolve();
+        resolve(ok);
       };
-      const timer = window.setTimeout(() => finish(new Error('Timed out reaching the host.')), timeoutMs);
+      const timer = window.setTimeout(() => {
+        this.wantBroker = false;
+        if (this.hostState === 'wait') this.hostState = 'yes';
+        this.lastError = 'webrtc timed out';
+        this.refresh();
+        done(false);
+      }, WEBRTC_MS);
       void iceConfig()
         .then((config) => {
           if (settled) return;
-          const peer = new Peer({ debug: 0, config, pingInterval: 4000 });
+          let peer: Peer;
+          try {
+            peer = new Peer({ debug: 0, config, pingInterval: 4000 });
+          } catch (err) {
+            this.lastError = err instanceof Error ? err.message : 'webrtc blocked';
+            done(false);
+            return;
+          }
           this.attach(peer);
           peer.on('open', () => {
-            if (settled) return;
             const conn = peer.connect(id, { reliable: true });
-            this.watch(conn, finish);
+            this.watch(conn, done);
           });
-          peer.on('error', (err) => finish(err instanceof Error ? err : new Error(explainPeerError(err))));
+          peer.on('error', (err) => {
+            this.wantBroker = false;
+            const type = typeof err === 'object' && err && 'type' in err ? String((err as { type?: string }).type) : '';
+            this.lastError = explainPeerError(err);
+            if (type === 'peer-unavailable') this.hostState = 'no';
+            this.refresh();
+            done(false);
+          });
         })
-        .catch((err) => finish(err instanceof Error ? err : new Error('Could not prepare the network.')));
+        .catch((err) => {
+          this.lastError = err instanceof Error ? err.message : 'webrtc unavailable';
+          done(false);
+        });
     });
   }
 
-  private watch(conn: DataConnection, finish: (err?: Error) => void) {
+  private watch(conn: DataConnection, done: (ok: boolean) => void) {
     this.conn = conn;
-    conn.on('open', () => finish());
+    conn.on('open', () => {
+      this.hostState = 'yes';
+      this.lastError = '';
+      done(true);
+    });
     conn.on('data', (data) => {
-      if (data && typeof data === 'object') this.onMessage(data as NetMsg);
+      if (data && typeof data === 'object') this.deliver(data as NetMsg, 'webrtc');
     });
-    conn.on('close', () => {
-      if (conn.open) this.onClose();
-    });
+    conn.on('close', () => this.onPipeClosed('webrtc'));
     conn.on('error', (err) => {
-      if (!conn.open) finish(err instanceof Error ? err : new Error(explainPeerError(err)));
-      else this.onClose();
+      if (!conn.open) {
+        this.lastError = explainPeerError(err);
+        done(false);
+      } else this.onPipeClosed('webrtc');
     });
   }
 
@@ -119,14 +206,28 @@ export class PeaLink {
     try {
       this.conn?.close();
     } catch {
-      /* half-open attempt */
+      /* half-open */
     }
     this.conn = conn;
     conn.on('data', (data) => {
-      if (data && typeof data === 'object') this.onMessage(data as NetMsg);
+      if (data && typeof data === 'object') this.deliver(data as NetMsg, 'webrtc');
     });
-    conn.on('close', () => this.onClose());
-    conn.on('error', () => this.onClose());
+    conn.on('open', () => {
+      this.refresh();
+    });
+    conn.on('close', () => this.onPipeClosed('webrtc'));
+    conn.on('error', () => this.onPipeClosed('webrtc'));
+  }
+
+  private onPipeClosed(via: 'webrtc' | 'relay') {
+    if (this.transport === via && this.relay.connected) {
+      this.transport = 'relay';
+      this.locked = true;
+      this.lastError = 'webrtc closed, relay on';
+      this.refresh();
+      return;
+    }
+    if (this.transport === via) this.onClose();
   }
 
   private attach(peer: Peer) {
@@ -144,17 +245,29 @@ export class PeaLink {
     window.setTimeout(() => {
       this.reviving = false;
     }, 2000);
-    this.onStatus('Reconnecting to the pea broker...');
+    this.lastError = 'peerjs reconnecting';
+    this.refresh();
     try {
       peer.reconnect();
     } catch (err) {
-      this.onStatus(explainPeerError(err));
+      this.lastError = explainPeerError(err);
+      this.refresh();
     }
   }
 
   private note(err: PeerError<string>) {
-    if (err.type === 'network' || err.type === 'socket-error' || err.type === 'disconnected') return;
-    this.onStatus(explainPeerError(err));
+    if (err.type === 'peer-unavailable') this.hostState = 'no';
+    if (err.type === 'network' || err.type === 'socket-error' || err.type === 'disconnected') {
+      this.lastError = explainPeerError(err);
+      this.refresh();
+      return;
+    }
+    this.lastError = explainPeerError(err);
+    this.refresh();
+  }
+
+  private refresh() {
+    /* The game reads debugLine() each frame. Do not overwrite the status text. */
   }
 
   private dropPeer() {
@@ -170,20 +283,8 @@ export class PeaLink {
     }
   }
 
-  send(msg: NetMsg) {
-    if (this.conn?.open) this.conn.send(msg);
-  }
-
   destroy() {
-    try {
-      this.conn?.close();
-    } catch {
-      /* already gone */
-    }
+    this.relay.close();
     this.dropPeer();
   }
-}
-
-function wait(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
