@@ -1,6 +1,6 @@
 # League of Peas
 
-A portrait, touch-first 1v1 card battler about violent peas. Two phones play in the browser. The guest joins by scanning a QR code. There is no game server: the page is static, and the match is a WebRTC call brokered by the public [PeerJS](https://peerjs.com/) cloud.
+A portrait, touch-first 1v1 card battler about violent peas. Two phones play in the browser. The guest joins by scanning a QR code. There is no game server: the page is static. Moves go over WebRTC when a data channel opens within 5 seconds, and otherwise over a public MQTT WebSocket (HiveMQ, then EMQX).
 
 **Play:** https://spectrallogic.github.io/LeagueOfPeas/
 
@@ -55,6 +55,8 @@ VITE_BASE=/LeagueOfPeas/ npm run build
 
 ## Multiplayer limits
 
-Peers use PeerJS (`0.peerjs.com`) with Google STUN and the Open Relay TURN servers on ports 80 and 443, including `turns:443?transport=tcp`, so two phones can meet across cellular NAT. A join that cannot reach the host stops after about 15 seconds with the PeerJS error and a Retry button, instead of spinning forever. If the host phone sleeps, it reconnects to the broker and keeps the same room code. A dropped call still shows a disconnect panel. The rematch button starts another round on the same call.
+WebRTC is tried first (PeerJS at `0.peerjs.com`, Google STUN, and Open Relay TURN on 80/443). On the same Wi-Fi that still timed out: the broker had accepted the room (a wrong code fails in a second with "That room is not open"), and the data channel never opened. Chrome advertises mDNS `.local` candidates, so client isolation or a broken mDNS path plus a dead TURN allocation leaves no route. The public Open Relay host `openrelay.metered.ca` now resolves to `192.0.2.1`, and the static-auth TURN endpoint does not hand out a relay candidate from this network.
+
+If the data channel is not open after 5 seconds, both phones send the same lockstep messages on `leagueofpeas/<room>` through `wss://broker.hivemq.com:8884/mqtt` (fallback `wss://broker.emqx.io:8084/mqtt`). The first message locks the pipe so a late WebRTC channel cannot double-apply inputs. The host and join screens show a line like `relay hivemq · host yes · webrtc timed out`: the transport in use, whether PeerJS registered the host, and the last error. A dropped relay still shows a disconnect panel. The rematch button starts another round on the same call.
 
 Both phones run the same deterministic simulation. Commands are applied a few ticks later so neither side has a host advantage, and the host sends a snapshot if the two gardens drift.

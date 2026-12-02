@@ -10,6 +10,7 @@
     "test": "tsx src/selftest.ts"
   },
   "dependencies": {
+    "mqtt": "^5.17.0",
     "peerjs": "^1.5.4",
     "qrcode": "^1.5.4"
   },

@@ -65,6 +65,7 @@ export interface FrameModel {
   qr: CanvasImageSource | null;
   roomPretty: string;
   status: string;
+  debug: string;
   toast: string;
   caption: string;
   particles: Particle[];
@@ -196,7 +197,8 @@ function drawLobby(ctx: CanvasRenderingContext2D, m: FrameModel) {
   if (m.qr) ctx.drawImage(m.qr, LOBBY.qr.x + 10, LOBBY.qr.y + 10, LOBBY.qr.w - 20, LOBBY.qr.h - 20);
   else drawText(ctx, 'GROWING QR', VW / 2, LOBBY.qr.y + 96, 2, '#1b4332', 'center');
   drawText(ctx, m.roomPretty || '......', VW / 2, 420, 5, '#f4fff6', 'center');
-  wrap(ctx, m.status, 40, 480, 310, 1, '#b7e4c7');
+  wrap(ctx, m.status, 40, 470, 310, 1, '#b7e4c7');
+  drawText(ctx, m.debug, VW / 2, 528, 1, '#8fb89a', 'center');
   button(ctx, LOBBY.copy, 'COPY LINK', 'alt');
   button(ctx, LOBBY.share, 'SHARE', 'go');
   button(ctx, LOBBY.cancel, 'CANCEL', 'ghost');
@@ -208,7 +210,8 @@ function drawJoin(ctx: CanvasRenderingContext2D, m: FrameModel) {
   ctx.drawImage(spr, 155, 140, 80, 90);
   if (m.joinAuto) {
     drawText(ctx, m.roomPretty, VW / 2, 250, 4, '#f4fff6', 'center');
-    wrap(ctx, m.status, 36, 320, 318, 2, m.joinFailed ? '#ffb3c1' : '#d8ffe6');
+    wrap(ctx, m.status, 36, 310, 318, 2, m.joinFailed ? '#ffb3c1' : '#d8ffe6');
+    drawText(ctx, m.debug, VW / 2, 390, 1, '#8fb89a', 'center');
     if (m.joinFailed) button(ctx, JOIN.retry, 'RETRY', 'go');
   } else {
     drawText(ctx, 'ROOM CODE', VW / 2, 260, 2, '#b7e4c7', 'center');

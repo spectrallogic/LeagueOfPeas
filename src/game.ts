@@ -70,6 +70,7 @@ export class Game {
   shareUrl = '';
   qr: HTMLImageElement | null = null;
   status = '';
+  debug = '';
   confirmLeave = false;
   disconnected = false;
   rematchSelf = false;
@@ -172,6 +173,7 @@ export class Game {
       this.idleAt = nowSec + 16;
     }
     const simNow = this.sim;
+    if (this.link) this.debug = this.link.debugLine();
     const heat = simNow && simNow.phase === 'ot' ? 2 : simNow && simNow.phase === 'reg' && simNow.timeLeft < 60 ? 1 : 0;
     this.audio.setScene(this.screen === 'match' ? 'battle' : 'title', heat);
     this.publish();
@@ -195,6 +197,7 @@ export class Game {
       qr: this.qr,
       roomPretty: this.roomPretty,
       status: this.status,
+      debug: this.debug,
       toast: this.toast,
       caption: this.caption,
       particles: this.particles,
@@ -861,6 +864,7 @@ export class Game {
       towers: sim?.towers.map((t) => ({ owner: t.owner, kind: t.kind, hp: Math.round(t.hp), alive: t.alive })) ?? [],
       elixir: sim ? [sim.elixir[0], sim.elixir[1]] : [0, 0],
       deck: this.deck.length,
+      debug: this.debug,
       rival: performance.now() / 1000 < this.rivalUntil ? this.rivalLine : '',
     };
   }
