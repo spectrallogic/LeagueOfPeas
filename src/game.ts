@@ -1,18 +1,22 @@
 import './ai';
 import QRCode from 'qrcode';
-import { CARDS, CARD_LIST, PRESETS, sanitizeDeck, type CardId } from './cards';
+import { CARDS, CARD_LIST, MERGE_RADIUS, PRESETS, playCost, sanitizeDeck, type CardId } from './cards';
 import { textWidth } from './font';
 import { AudioBus } from './audio';
 import {
   ARENA,
   CONFIRM,
   DECK,
+  DECK_CLIP,
   END,
+  FACES,
   HELP,
   JOIN,
   LOBBY,
   MATCH,
   TITLE,
+  deckScrollMax,
+  faceSlot,
   VH,
   VW,
   deckCell,
@@ -83,6 +87,13 @@ export class Game {
   pointer = -1;
   recent: { t: number; h: number }[] = [];
   netWait = 0;
+  face: (typeof FACES)[number] = 'sprout';
+  rivalFace = 'cpu';
+  rivalLine = '';
+  rivalUntil = 0;
+  idleAt = 8;
+  deckScroll = 0;
+  deckDrag: { y: number; scroll: number; moved: boolean } | null = null;
 
   constructor() {
     this.muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -93,6 +104,8 @@ export class Game {
       this.deck = sanitizeDeck(null);
     }
     this.focus = this.deck[0] ?? 'soldier';
+    const saved = localStorage.getItem('lop-face');
+    if (saved && (FACES as readonly string[]).includes(saved)) this.face = saved as (typeof FACES)[number];
   }
 
   start() {
@@ -153,6 +166,14 @@ export class Game {
       this.caption = this.captionQ.shift() ?? '';
       if (this.caption) this.captionUntil = now + 1.35;
     }
+    const nowSec = performance.now() / 1000;
+    if (this.screen === 'match' && nowSec > this.rivalUntil && nowSec > this.idleAt) {
+      this.sayRival(this.mode === 'ai' ? 'Is that all, sprout?' : 'Tick tock, sprout.');
+      this.idleAt = nowSec + 16;
+    }
+    const simNow = this.sim;
+    const heat = simNow && simNow.phase === 'ot' ? 2 : simNow && simNow.phase === 'reg' && simNow.timeLeft < 60 ? 1 : 0;
+    this.audio.setScene(this.screen === 'match' ? 'battle' : 'title', heat);
     this.publish();
   }
 
@@ -187,6 +208,11 @@ export class Game {
       joinAuto: this.joinAuto,
       joinFailed: this.joinFailed,
       waiting: this.netWait > 0.45,
+      deckScroll: this.deckScroll,
+      face: this.face,
+      rivalFace: this.mode === 'ai' ? 'cpu' : this.rivalFace,
+      rivalLine: performance.now() / 1000 < this.rivalUntil ? this.rivalLine : '',
+      glows: this.mergeGlows(),
     });
   }
 
@@ -194,6 +220,10 @@ export class Game {
     this.audio.unlock();
     if (this.pointer !== -1) return;
     this.pointer = id;
+    if (this.screen === 'deck' && y >= DECK_CLIP.y0 && y < DECK_CLIP.y1) {
+      this.deckDrag = { y, scroll: this.deckScroll, moved: false };
+      return;
+    }
     if (this.screen === 'match' && this.sim && !this.confirmLeave && this.sim.phase !== 'end' && !this.disconnected) {
       for (let i = 0; i < 4; i++) {
         if (hit(handSlot(i), x, y)) {
@@ -205,6 +235,12 @@ export class Game {
   }
 
   pointerMove(x: number, y: number) {
+    if (this.deckDrag) {
+      const dy = y - this.deckDrag.y;
+      if (Math.abs(dy) > 8) this.deckDrag.moved = true;
+      this.deckScroll = Math.max(0, Math.min(deckScrollMax(CARD_LIST.length), this.deckDrag.scroll - dy));
+      return;
+    }
     if (!this.drag || !this.sim) return;
     if (Math.hypot(x - this.drag.x, y - this.drag.y) > 8) this.drag.moved = true;
     this.drag.x = x;
@@ -216,6 +252,12 @@ export class Game {
 
   pointerUp(x: number, y: number) {
     this.pointer = -1;
+    if (this.deckDrag) {
+      const moved = this.deckDrag.moved;
+      this.deckDrag = null;
+      if (!moved) this.click(x, y);
+      return;
+    }
     const drag = this.drag;
     this.drag = null;
     this.dragModel = null;
@@ -236,6 +278,7 @@ export class Game {
       else if (hit(TITLE.host, x, y)) void this.createMatch();
       else if (hit(TITLE.join, x, y)) this.openJoin(false);
       else if (hit(TITLE.deck, x, y)) this.screen = 'deck';
+      else if (this.pickFaceAt(x, y)) return;
       else if (hit(TITLE.help, x, y)) {
         this.helpPage = 0;
         this.screen = 'help';
@@ -263,8 +306,11 @@ export class Game {
           this.audio.blip();
         }
       });
+      if (this.pickFaceAt(x, y)) return;
       CARD_LIST.forEach((id, i) => {
-        if (!hit(deckCell(i), x, y)) return;
+        const cell = deckCell(i, this.deckScroll);
+        if (cell.y < DECK_CLIP.y0 || cell.y > DECK_CLIP.y1) return;
+        if (!hit(cell, x, y)) return;
         this.focus = id;
         this.cycleCard(id);
       });
@@ -343,12 +389,12 @@ export class Game {
     if (!hit(ARENA, x, y)) return;
     const local = { x: x - ARENA.x, y: y - ARENA.y };
     const simPt = flip(local.x, local.y, this.me);
-    if (card.card !== 'meteor') {
+    if (CARDS[card.card].kind !== 'spell') {
       for (const u of sim.units) {
         if (!u.alive || u.owner !== this.me || u.tier !== 1 || u.card !== card.card || card.tier !== 1) continue;
         const p = flip(u.x, u.y, this.me);
-        if (Math.hypot(p.x - local.x, p.y - local.y) < 36) {
-          if (sim.elixir[this.me] < CARDS[card.card].cost) {
+        if (Math.hypot(p.x - local.x, p.y - local.y) < MERGE_RADIUS) {
+          if (sim.elixir[this.me] < playCost(card.card, true)) {
             this.ping('Not enough elixir');
             return;
           }
@@ -362,7 +408,7 @@ export class Game {
       this.ping('Drop it on your half');
       return;
     }
-    if (sim.elixir[this.me] < CARDS[card.card].cost) {
+    if (sim.elixir[this.me] < playCost(card.card, false)) {
       this.ping('Not enough elixir');
       return;
     }
@@ -492,7 +538,7 @@ export class Game {
     try {
       await link.join(id);
       if (this.link !== link) return;
-      link.send({ t: 'hello', v: 1, deck: this.deck });
+      link.send({ t: 'hello', v: 1, deck: this.deck, avatar: this.face });
       this.status = 'Connected. Shuffling the pods...';
     } catch (err) {
       if (this.link !== link) return;
@@ -518,13 +564,15 @@ export class Game {
       const deck1 = sanitizeDeck(m.deck);
       this.deck0 = [...this.deck];
       this.deck1 = deck1;
-      this.link?.send({ t: 'start', v: 1, seed, deck0: this.deck0, deck1 });
+      this.rivalFace = cleanFace(m.avatar);
+      this.link?.send({ t: 'start', v: 1, seed, deck0: this.deck0, deck1, avatar0: this.face, avatar1: this.rivalFace });
       this.beginMp(seed, 0);
       return;
     }
     if (m.t === 'start' && m.v === 1) {
       this.deck0 = sanitizeDeck(m.deck0);
       this.deck1 = sanitizeDeck(m.deck1);
+      this.rivalFace = cleanFace(m.avatar0);
       this.beginMp(m.seed >>> 0, 1);
       return;
     }
@@ -647,6 +695,7 @@ export class Game {
         this.audio.fart('boom');
         this.shake = Math.max(this.shake, 1);
         this.burst(e.x, e.y, '#d4c8bc', 18);
+        this.sayRival(e.owner === this.me ? 'Tower had a mortgage' : 'Is that all, sprout?');
         if (e.kind === 'king') {
           this.audio.speak('king');
           this.say('KING DOWN!');
@@ -655,12 +704,15 @@ export class Game {
           this.say('TOWER DOWN!');
         }
       } else if (e.t === 'meteor') {
-        this.audio.fart('boom');
-        this.shake = Math.max(this.shake, 1.2);
-        this.burst(e.x, e.y, '#c77dff', 24);
+        const big = e.card === 'meteor';
+        this.audio.fart(big ? 'boom' : 'wet');
+        this.shake = Math.max(this.shake, big ? 2.6 : 1.1);
+        this.burst(e.x, e.y, big ? '#c77dff' : '#ffc857', big ? 42 : 16);
+        this.sayRival(big ? 'I can smell that' : 'A small rude splat');
       } else if (e.t === 'merge') {
         this.audio.fart('toot');
         this.audio.blip();
+        this.sayRival('Two peas, ruder');
         if (e.x || e.y) this.burst(e.x, e.y, '#ffc857', 12);
       } else if (e.t === 'stun') {
         this.audio.blip();
@@ -690,20 +742,58 @@ export class Game {
           this.audio.speak('victory');
           this.audio.fart('fanfare');
           this.say('VICTORY!');
+          this.sayRival('I had a plan');
         } else {
           this.audio.speak('defeat');
           this.audio.fart('sad');
           this.say('DEFEAT!');
+          this.sayRival('Bow, sprout');
         }
       }
     }
+  }
+
+  private sayRival(line: string) {
+    const now = performance.now() / 1000;
+    if (now < this.rivalUntil - 0.4) return;
+    this.rivalLine = line.toUpperCase();
+    this.rivalUntil = now + 2.6;
+    this.idleAt = now + 14;
+    this.audio.mouth();
+  }
+
+  private pickFaceAt(x: number, y: number): boolean {
+    for (let i = 0; i < FACES.length; i++) {
+      const title = faceSlot(i);
+      const deck = { x: 28 + i * 68, y: 96, w: 60, h: 40 };
+      if ((this.screen === 'title' && hit(title, x, y)) || (this.screen === 'deck' && hit(deck, x, y))) {
+        this.face = FACES[i];
+        localStorage.setItem('lop-face', this.face);
+        this.audio.blip();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private mergeGlows(): { x: number; y: number }[] {
+    if (!this.drag || !this.sim || this.dragModel?.tier !== 1) return [];
+    const card = this.sim.hands[this.me][this.drag.slot];
+    if (!card || CARDS[card.card].kind === 'spell' || card.tier !== 1) return [];
+    const out: { x: number; y: number }[] = [];
+    for (const u of this.sim.units) {
+      if (!u.alive || u.owner !== this.me || u.tier !== 1 || u.card !== card.card) continue;
+      const p = flip(u.x, u.y, this.me);
+      out.push({ x: ARENA.x + p.x, y: ARENA.y + p.y });
+    }
+    return out;
   }
 
   private burst(x: number, y: number, color: string, n: number) {
     const p = flip(x, y, this.me);
     const sx = ARENA.x + p.x;
     const sy = ARENA.y + p.y;
-    for (let i = 0; i < n && this.particles.length < 180; i++) {
+    for (let i = 0; i < n && this.particles.length < 260; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 20 + Math.random() * 80;
       this.particles.push({
@@ -771,8 +861,14 @@ export class Game {
       towers: sim?.towers.map((t) => ({ owner: t.owner, kind: t.kind, hp: Math.round(t.hp), alive: t.alive })) ?? [],
       elixir: sim ? [sim.elixir[0], sim.elixir[1]] : [0, 0],
       deck: this.deck.length,
+      rival: performance.now() / 1000 < this.rivalUntil ? this.rivalLine : '',
     };
   }
+}
+
+function cleanFace(value: string | undefined): (typeof FACES)[number] {
+  if (value && (FACES as readonly string[]).includes(value)) return value as (typeof FACES)[number];
+  return 'sprout';
 }
 
 declare global {

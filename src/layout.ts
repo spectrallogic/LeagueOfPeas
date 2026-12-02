@@ -11,33 +11,47 @@ export const VH = 844;
 export const ARENA = { x: 11, y: 40, w: 368, h: 600 };
 
 export const TITLE = {
-  battle: { x: 48, y: 508, w: 294, h: 54 },
-  host: { x: 48, y: 572, w: 294, h: 48 },
-  join: { x: 48, y: 630, w: 294, h: 46 },
-  deck: { x: 48, y: 688, w: 140, h: 46 },
-  help: { x: 202, y: 688, w: 140, h: 46 },
+  battle: { x: 48, y: 528, w: 294, h: 50 },
+  host: { x: 48, y: 586, w: 294, h: 46 },
+  join: { x: 48, y: 640, w: 294, h: 44 },
+  deck: { x: 48, y: 694, w: 140, h: 44 },
+  help: { x: 202, y: 694, w: 140, h: 44 },
   mute: { x: 338, y: 12, w: 40, h: 36 },
 };
+
+export const FACES = ['sprout', 'captain', 'clerk', 'knight', 'queen'] as const;
+export type FaceId = (typeof FACES)[number] | 'cpu';
+
+export function faceSlot(i: number): Rect {
+  return { x: 28 + i * 68, y: 468, w: 60, h: 40 };
+}
 
 export const HELP = {
   next: { x: 48, y: 700, w: 294, h: 50 },
   back: { x: 48, y: 760, w: 294, h: 42 },
 };
 
-export function deckCell(i: number): Rect {
+export function deckCell(i: number, scroll = 0): Rect {
   const col = i % 2;
   const row = Math.floor(i / 2);
-  return { x: 10 + col * 186, y: 58 + row * 78, w: 178, h: 72 };
+  return { x: 8 + col * 188, y: 154 + row * 66 - scroll, w: 180, h: 62 };
+}
+
+export const DECK_CLIP = { y0: 148, y1: 520 };
+
+export function deckScrollMax(count: number): number {
+  const rows = Math.ceil(count / 2);
+  return Math.max(0, 154 + rows * 66 - DECK_CLIP.y1);
 }
 
 export const DECK = {
-  detail: { x: 10, y: 530, w: 370, h: 150 },
+  detail: { x: 10, y: 528, w: 370, h: 96 },
   presets: [
-    { x: 10, y: 690, w: 118, h: 36 },
-    { x: 136, y: 690, w: 118, h: 36 },
-    { x: 262, y: 690, w: 118, h: 36 },
+    { x: 10, y: 634, w: 118, h: 36 },
+    { x: 136, y: 634, w: 118, h: 36 },
+    { x: 262, y: 634, w: 118, h: 36 },
   ] as Rect[],
-  back: { x: 10, y: 740, w: 370, h: 48 },
+  back: { x: 10, y: 682, w: 370, h: 48 },
 };
 
 export const LOBBY = {
@@ -57,7 +71,8 @@ export const JOIN = {
 
 export const MATCH = {
   leave: { x: 8, y: 6, w: 52, h: 28 },
-  mute: { x: 330, y: 6, w: 52, h: 28 },
+  mute: { x: 262, y: 6, w: 52, h: 28 },
+  rival: { x: 328, y: 2, w: 58, h: 36 },
   next: { x: 6, y: 656, w: 50, h: 88 },
   elixir: { x: 8, y: 778, w: 374, h: 32 },
 };

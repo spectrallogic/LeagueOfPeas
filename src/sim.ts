@@ -1,4 +1,4 @@
-import { CARDS, statFor, type CardId } from './cards';
+import { CARDS, MERGE_RADIUS, playCost, statFor, type CardId } from './cards';
 import {
   ARENA_H,
   ARENA_W,
@@ -27,8 +27,8 @@ import {
 
 export const DT = 0.05;
 export const ELIXIR_MAX = 10;
-export const ELIXIR_START = 5;
-export const ELIXIR_REGEN = 1 / 2.8;
+export const ELIXIR_START = 6;
+export const ELIXIR_REGEN = 1 / 2.1;
 export const REG_TIME = 180;
 export const OT_TIME = 120;
 export const MATCH_COUNTDOWN = 3;
@@ -77,6 +77,7 @@ export interface Unit {
   aimX: number;
   aimY: number;
   yoink: number;
+  haste: number;
 }
 
 export interface Tower {
@@ -128,6 +129,8 @@ export interface Spell {
   age: number;
   done: boolean;
   tier: 1 | 2;
+  refund: number;
+  card: CardId;
 }
 
 export type Cmd =
@@ -143,7 +146,7 @@ export type GameEvent =
   | { t: 'deploy'; owner: PlayerId; card: CardId; x: number; y: number; tier: 1 | 2 }
   | { t: 'death'; owner: PlayerId; card: CardId; x: number; y: number }
   | { t: 'tower'; owner: PlayerId; kind: TowerKind; x: number; y: number }
-  | { t: 'meteor'; x: number; y: number; tier: 1 | 2 }
+  | { t: 'meteor'; x: number; y: number; tier: 1 | 2; card: CardId }
   | { t: 'merge'; x: number; y: number }
   | { t: 'stun'; x: number; y: number; text: string }
   | { t: 'quip'; x: number; y: number; text: string }
@@ -317,11 +320,14 @@ export class Sim {
     const inst = hand[cmd.hand];
     if (!inst) return;
     const def = CARDS[inst.card];
-    if (this.elixir[owner] < def.cost) return;
+    const spell = spellOf(inst.card);
+    const merge = spell ? null : this.findMerge(owner, inst, cmd.x, cmd.y);
+    const cost = playCost(inst.card, !!merge);
+    if (this.elixir[owner] < cost) return;
 
-    if (inst.card === 'meteor') {
+    if (spell) {
       if (!inArena(cmd.x, cmd.y, 14)) return;
-      this.elixir[owner] = q(this.elixir[owner] - def.cost);
+      this.elixir[owner] = q(this.elixir[owner] - cost);
       const tier = inst.tier;
       this.cycle(owner, cmd.hand);
       const scale = tier === 2 ? 1.28 : 1;
@@ -330,14 +336,16 @@ export class Sim {
         owner,
         x: q(cmd.x),
         y: q(cmd.y),
-        r: 82 * scale,
-        dmg: Math.round(250 * (tier === 2 ? 1.45 : 1)),
-        delay: 1.15,
+        r: spell.radius * scale,
+        dmg: Math.round(def.dmg * (tier === 2 ? 1.45 : 1)),
+        delay: spell.delay,
         age: 0,
         done: false,
         tier,
+        refund: spell.refund,
+        card: inst.card,
       });
-      this.events.push({ t: 'deploy', owner, card: 'meteor', x: cmd.x, y: cmd.y, tier });
+      this.events.push({ t: 'deploy', owner, card: inst.card, x: cmd.x, y: cmd.y, tier });
       this.events.push({
         t: 'quip',
         x: cmd.x,
@@ -347,9 +355,8 @@ export class Sim {
       return;
     }
 
-    const merge = this.findMerge(owner, inst, cmd.x, cmd.y);
     if (merge) {
-      this.elixir[owner] = q(this.elixir[owner] - def.cost);
+      this.elixir[owner] = q(this.elixir[owner] - cost);
       this.cycle(owner, cmd.hand);
       this.upgrade(merge);
       this.events.push({ t: 'merge', x: merge.x, y: merge.y });
@@ -359,7 +366,7 @@ export class Sim {
 
     if (!isLegalDrop(owner, inst.card, cmd.x, cmd.y)) return;
     if (this.countUnits(owner) >= 16) return;
-    this.elixir[owner] = q(this.elixir[owner] - def.cost);
+    this.elixir[owner] = q(this.elixir[owner] - cost);
     const played = inst;
     this.cycle(owner, cmd.hand);
     this.spawn(owner, played, cmd.x, cmd.y);
@@ -388,13 +395,19 @@ export class Sim {
   private findMerge(owner: PlayerId, inst: CardInst, x: number, y: number): Unit | null {
     if (inst.tier !== 1) return null;
     if (!ownHalf(owner, y)) return null;
+    let best: Unit | null = null;
+    let bestD = MERGE_RADIUS * MERGE_RADIUS;
     for (const u of this.units) {
       if (!u.alive || u.owner !== owner || u.tier !== 1 || u.card !== inst.card) continue;
       const dx = u.x - x;
       const dy = u.y - y;
-      if (dx * dx + dy * dy <= 38 * 38) return u;
+      const d = dx * dx + dy * dy;
+      if (d <= bestD) {
+        bestD = d;
+        best = u;
+      }
     }
-    return null;
+    return best;
   }
 
   private upgrade(u: Unit) {
@@ -480,6 +493,7 @@ export class Sim {
         aimX: px,
         aimY: py,
         yoink: 0,
+        haste: 0,
       };
       this.units.push(u);
     }
@@ -542,7 +556,8 @@ export class Sim {
       if (d > s.r + 10) continue;
       this.hurtTower(t, s.dmg * 0.55);
     }
-    this.events.push({ t: 'meteor', x: s.x, y: s.y, tier: s.tier });
+    if (s.refund) this.elixir[s.owner] = q(Math.min(ELIXIR_MAX, this.elixir[s.owner] + s.refund));
+    this.events.push({ t: 'meteor', x: s.x, y: s.y, tier: s.tier, card: s.card });
   }
 
   private updateUnits() {
@@ -562,11 +577,15 @@ export class Sim {
       if (u.cd > 0) u.cd = q(u.cd - DT);
       if (u.comboWait > 0) u.comboWait = q(u.comboWait - DT);
       if (u.hopCd > 0) u.hopCd = q(u.hopCd - DT);
+      if (u.haste > 0) u.haste = q(Math.max(0, u.haste - DT));
       if (u.card === 'clerk') this.clerkPulse(u);
+      if (u.card === 'whistle') this.whistle(u);
       if (u.card !== 'rook' && this.insideTelegraph(u)) continue;
       if (u.card === 'rook' && u.charging) this.chargeRook(u);
-      else if (u.card === 'knight') this.updateKnight(u);
+      else if (u.card === 'knight' || u.card === 'jester') this.updateKnight(u);
+      else if (u.card === 'queen') this.updateQueen(u);
       else if (u.card === 'bishop') this.updateBishop(u);
+      else if (u.card === 'pawn') this.updatePawn(u);
       else this.updateWalker(u);
       u.x = q(clamp(u.x, u.radius, ARENA_W - u.radius));
       u.y = q(clamp(u.y, u.radius, ARENA_H - u.radius));
@@ -658,7 +677,17 @@ export class Sim {
           best = p;
         }
       }
-      u.hopCd = 0.85;
+      u.hopCd = u.card === 'jester' ? 0.7 : 0.85;
+      if (u.card === 'jester' && best && this.rand() < 0.4) {
+        const options: { x: number; y: number }[] = [];
+        for (const [dc, dr] of L_OFFSETS) {
+          const c = from.c + dc;
+          const r = from.r + dr;
+          if (c < 0 || r < 0 || c > 7 || r > 11) continue;
+          options.push(cellCenter(c, r));
+        }
+        if (options.length) best = options[Math.floor(this.rand() * options.length)];
+      }
       if (best) {
         u.hopT = 0.32;
         u.hopSx = u.x;
@@ -699,10 +728,54 @@ export class Sim {
     u.y = q(u.y + dy * sp * DT);
   }
 
+  private updateQueen(u: Unit) {
+    const foe = this.nearestEnemy(u, u.range);
+    if (foe && this.tryHitUnit(u, foe)) return;
+    const goal = this.nearestEnemy(u, 240) ?? this.pickTower(u);
+    if (!goal) return;
+    if (this.isTower(goal) && Math.hypot(goal.x - u.x, goal.y - u.y) <= u.range) {
+      this.strikeTower(u, goal);
+      return;
+    }
+    this.moveToward(u, goal.x, goal.y, u.speed);
+  }
+
+  private updatePawn(u: Unit) {
+    const foe = this.nearestEnemy(u, u.range + 8);
+    const forward = u.owner === 0 ? -1 : 1;
+    if (foe && Math.sign(foe.y - u.y) === forward && this.tryHitUnit(u, foe)) return;
+    this.moveToward(u, u.x, u.y + forward * 120, u.speed);
+  }
+
+  private splashNear(u: Unit, foe: Unit, dmg: number) {
+    for (const o of this.units) {
+      if (!o.alive || o.uid === foe.uid) continue;
+      if (Math.hypot(o.x - foe.x, o.y - foe.y) <= 42) this.hurtUnit(o, dmg);
+    }
+  }
+
+  private mendFriends(u: Unit) {
+    for (const o of this.units) {
+      if (!o.alive || o.owner !== u.owner || o.uid === u.uid) continue;
+      if (Math.hypot(o.x - u.x, o.y - u.y) <= 56) o.hp = q(Math.min(o.maxHp, o.hp + 10));
+    }
+  }
+
+  private whistle(u: Unit) {
+    u.special = q(u.special + DT);
+    if (u.special < 3.2) return;
+    u.special = 0;
+    for (const o of this.units) {
+      if (!o.alive || o.owner !== u.owner) continue;
+      if (Math.hypot(o.x - u.x, o.y - u.y) <= 78) o.haste = 1.4;
+    }
+  }
+
   private updateWalker(u: Unit) {
-    const foe = this.nearestEnemy(u, u.card === 'archer' || u.card === 'clerk' ? u.range : 136);
+    const ranged = u.card === 'archer' || u.card === 'clerk' || u.card === 'catapult' || u.card === 'queen';
+    const foe = this.nearestEnemy(u, ranged ? u.range : 136);
     if (foe && Math.hypot(foe.x - u.x, foe.y - u.y) <= u.range) {
-      if ((u.card === 'archer' || u.card === 'clerk') && Math.hypot(foe.x - u.x, foe.y - u.y) < 42) {
+      if (ranged && Math.hypot(foe.x - u.x, foe.y - u.y) < 42) {
         const back = u.owner === 0 ? 1 : -1;
         u.y = q(u.y + back * u.speed * DT);
       }
@@ -724,8 +797,9 @@ export class Sim {
     const d = Math.hypot(dx, dy);
     if (d < 1) return;
     u.facing = dx >= 0 ? 1 : -1;
-    u.x = q(u.x + (dx / d) * speed * DT);
-    u.y = q(u.y + (dy / d) * speed * DT);
+    const pace = u.haste > 0 ? speed * 1.35 : speed;
+    u.x = q(u.x + (dx / d) * pace * DT);
+    u.y = q(u.y + (dy / d) * pace * DT);
   }
 
   private nearestEnemy(u: Unit, rad: number): Unit | null {
@@ -771,12 +845,13 @@ export class Sim {
     u.aimY = foe.y;
     u.facing = foe.x >= u.x ? 1 : -1;
     u.attackAnim = 0.24;
-    if (u.card === 'archer' || u.card === 'bishop' || u.card === 'clerk') {
+    if (u.card === 'archer' || u.card === 'bishop' || u.card === 'clerk' || u.card === 'queen' || u.card === 'catapult') {
       this.fire(u, foe);
     } else {
       let dmg = u.dmg;
-      if (u.card === 'triblade') dmg = u.dmg;
       this.hurtUnit(foe, dmg);
+      if (u.card === 'dizzy') this.splashNear(u, foe, Math.round(dmg * 0.45));
+      if (u.card === 'kinglet') this.mendFriends(u);
       if (u.card === 'stretch') {
         u.yoink++;
         if (u.yoink % 3 === 0) {
@@ -805,7 +880,7 @@ export class Sim {
     u.aimX = tower.x;
     u.aimY = tower.y;
     u.attackAnim = 0.24;
-    if (u.card === 'archer' || u.card === 'bishop' || u.card === 'clerk') {
+    if (u.card === 'archer' || u.card === 'bishop' || u.card === 'clerk' || u.card === 'queen' || u.card === 'catapult') {
       this.fireAt(u, tower.x, tower.y - 10, tower.uid, true);
     } else {
       this.hurtTower(tower, u.dmg);
@@ -821,14 +896,14 @@ export class Sim {
   }
 
   private fire(u: Unit, foe: Unit) {
-    const lead = u.card === 'clerk' ? 0.35 : 0;
+    const lead = u.card === 'clerk' || u.card === 'catapult' ? 0.35 : 0;
     const tx = foe.x + (foe.x - foe.px) * (lead / DT);
     const ty = foe.y + (foe.y - foe.py) * (lead / DT);
     this.fireAt(u, tx, ty, foe.uid, false);
   }
 
   private fireAt(u: Unit, tx: number, ty: number, target: number, atTower: boolean) {
-    const kind = u.card === 'clerk' ? 'case' : u.card === 'bishop' ? 'bolt' : 'arrow';
+    const kind = u.card === 'clerk' || u.card === 'catapult' ? 'case' : u.card === 'bishop' || u.card === 'queen' ? 'bolt' : 'arrow';
     const dx = tx - u.x;
     const dy = ty - (u.y - 8);
     const dist = Math.hypot(dx, dy) || 1;
@@ -1179,6 +1254,13 @@ export interface Snap {
   aiCd: [number, number];
   favLane: [0 | 1, 0 | 1];
   nextUid: number;
+}
+
+function spellOf(id: CardId): { delay: number; radius: number; refund: number } | null {
+  if (id === 'meteor') return { delay: 1.15, radius: 82, refund: 0 };
+  if (id === 'butter') return { delay: 0.7, radius: 56, refund: 0 };
+  if (id === 'compost') return { delay: 0.55, radius: 48, refund: 2 };
+  return null;
 }
 
 export function forwardY(owner: PlayerId): number {
