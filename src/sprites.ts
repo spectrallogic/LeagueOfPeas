@@ -1,5 +1,5 @@
 import type { CardId } from './cards';
-import { sheetFrame } from './sheets';
+import { tiledArena } from './sheets';
 import { ARENA_H, ARENA_W, LANE_X, RIVER_Y0, RIVER_Y1 } from './world';
 
 const INK = '#102016';
@@ -47,8 +47,6 @@ function pen(ctx: CanvasRenderingContext2D, s: number, ox: number, oy: number): 
 const cache = new Map<string, HTMLCanvasElement>();
 
 export function unitSprite(card: CardId, team: 0 | 1, frame: number, tier: 1 | 2, aimUp: boolean): HTMLCanvasElement {
-  const sheet = sheetFrame(card, team, frame, tier, aimUp);
-  if (sheet) return sheet;
   const key = `${card}:${team}:${frame}:${tier}:${aimUp ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -510,6 +508,8 @@ function paintRook(p: Pen, team: string, step: number, dir: number) {
 let arena: HTMLCanvasElement | null = null;
 
 export function arenaBackground(): HTMLCanvasElement {
+  const tiled = tiledArena();
+  if (tiled) return tiled;
   if (arena) return arena;
   const c = document.createElement('canvas');
   c.width = ARENA_W;

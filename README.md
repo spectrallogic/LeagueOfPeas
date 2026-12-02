@@ -35,13 +35,7 @@ Towers have archers that shoot by themselves. The king tower wakes up when a sid
 
 ## Sprites
 
-Every card is drawn in the page, and each one has its own shape (a fence is pickets, a cabbage toss is a catapult, butter is a pat, compost is a heap). To swap in painted art, drop a PNG strip in `public/sprites/` and add it to `public/sprites/manifest.json`:
-
-```json
-{ "soldier": { "file": "soldier.png", "frameW": 64, "frameH": 72, "frames": 8 } }
-```
-
-Frames run left to right. Row 0 is your team and row 1 is the opponent. If the sheet is four rows tall, the lower pair is the merged tier. A missing file, or a manifest row that does not match, keeps the drawn sprite.
+Painted strips live in `public/sprites/` and are listed in `manifest.json` (`file`, `frame_w`, `frame_h`, `frames`). Unit strips are idle, walk, walk, attack. Spell strips are fall, pre-impact, impact, linger. Card portraits are the hand, the next card, and the deck. High-DPR phones load the `@2x` files. Team 0 is red and team 1 is blue: the peas themselves are one color, and a ring under their feet shows the side. The princess tower art already includes its archer, so that strip is not drawn again. A missing file keeps the drawn sprite. The page preloads the pack and shows a bar before the title.
 
 ## Sound
 

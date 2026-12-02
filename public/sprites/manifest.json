@@ -1,3 +1,855 @@
 {
-  "_readme": "Map a card id to a PNG strip in this folder: { \"file\": \"soldier.png\", \"frameW\": 64, \"frameH\": 72, \"frames\": 8 }. Frames run left to right. Row 0 is your team, row 1 the opponent. Rows 2 and 3 are the merged tier. A missing file keeps the drawn sprite."
+  "version": 1,
+  "notes": "Generated sprite pack for League of Peas. Frames are horizontal strips, left to right. Unit strips: [idle, walk1, walk2, attack]. Spell strips: [fall/cast, pre-impact, impact, linger]. Units are bottom-centre anchored. *_blue = team 1 recolour of the red team-0 asset (repo RED=#e63946 team 0, BLUE=#3ec6ff team 1).",
+  "assets": [
+    {
+      "file": "units/soldier.png",
+      "kind": "unit",
+      "card_id": "soldier",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Pea Soldier"
+    },
+    {
+      "file": "units_hd/soldier@2x.png",
+      "kind": "unit_hd",
+      "card_id": "soldier",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Pea Soldier"
+    },
+    {
+      "file": "cards/soldier.png",
+      "kind": "card_portrait",
+      "card_id": "soldier",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Pea Soldier"
+    },
+    {
+      "file": "units/archer.png",
+      "kind": "unit",
+      "card_id": "archer",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Pea Archer"
+    },
+    {
+      "file": "units_hd/archer@2x.png",
+      "kind": "unit_hd",
+      "card_id": "archer",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Pea Archer"
+    },
+    {
+      "file": "cards/archer.png",
+      "kind": "card_portrait",
+      "card_id": "archer",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Pea Archer"
+    },
+    {
+      "file": "units/podlings.png",
+      "kind": "unit",
+      "card_id": "podlings",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Podlings"
+    },
+    {
+      "file": "units_hd/podlings@2x.png",
+      "kind": "unit_hd",
+      "card_id": "podlings",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Podlings"
+    },
+    {
+      "file": "cards/podlings.png",
+      "kind": "card_portrait",
+      "card_id": "podlings",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Podlings"
+    },
+    {
+      "file": "units/knight.png",
+      "kind": "unit",
+      "card_id": "knight",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Hop Knight"
+    },
+    {
+      "file": "units_hd/knight@2x.png",
+      "kind": "unit_hd",
+      "card_id": "knight",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Hop Knight"
+    },
+    {
+      "file": "cards/knight.png",
+      "kind": "card_portrait",
+      "card_id": "knight",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Hop Knight"
+    },
+    {
+      "file": "units/rook.png",
+      "kind": "unit",
+      "card_id": "rook",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Rook Roller"
+    },
+    {
+      "file": "units_hd/rook@2x.png",
+      "kind": "unit_hd",
+      "card_id": "rook",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Rook Roller"
+    },
+    {
+      "file": "cards/rook.png",
+      "kind": "card_portrait",
+      "card_id": "rook",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Rook Roller"
+    },
+    {
+      "file": "units/bishop.png",
+      "kind": "unit",
+      "card_id": "bishop",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Bishop Pea"
+    },
+    {
+      "file": "units_hd/bishop@2x.png",
+      "kind": "unit_hd",
+      "card_id": "bishop",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Bishop Pea"
+    },
+    {
+      "file": "cards/bishop.png",
+      "kind": "card_portrait",
+      "card_id": "bishop",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Bishop Pea"
+    },
+    {
+      "file": "units/stretch.png",
+      "kind": "unit",
+      "card_id": "stretch",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Stretchbeard"
+    },
+    {
+      "file": "units_hd/stretch@2x.png",
+      "kind": "unit_hd",
+      "card_id": "stretch",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Stretchbeard"
+    },
+    {
+      "file": "cards/stretch.png",
+      "kind": "card_portrait",
+      "card_id": "stretch",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Stretchbeard"
+    },
+    {
+      "file": "units/triblade.png",
+      "kind": "unit",
+      "card_id": "triblade",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Triblade Sprout"
+    },
+    {
+      "file": "units_hd/triblade@2x.png",
+      "kind": "unit_hd",
+      "card_id": "triblade",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Triblade Sprout"
+    },
+    {
+      "file": "cards/triblade.png",
+      "kind": "card_portrait",
+      "card_id": "triblade",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Triblade Sprout"
+    },
+    {
+      "file": "units/clerk.png",
+      "kind": "unit",
+      "card_id": "clerk",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Game Shop Clerk"
+    },
+    {
+      "file": "units_hd/clerk@2x.png",
+      "kind": "unit_hd",
+      "card_id": "clerk",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Game Shop Clerk"
+    },
+    {
+      "file": "cards/clerk.png",
+      "kind": "card_portrait",
+      "card_id": "clerk",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Game Shop Clerk"
+    },
+    {
+      "file": "units/tank.png",
+      "kind": "unit",
+      "card_id": "tank",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Royal Pod"
+    },
+    {
+      "file": "units_hd/tank@2x.png",
+      "kind": "unit_hd",
+      "card_id": "tank",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Royal Pod"
+    },
+    {
+      "file": "cards/tank.png",
+      "kind": "card_portrait",
+      "card_id": "tank",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Royal Pod"
+    },
+    {
+      "file": "units/pawn.png",
+      "kind": "unit",
+      "card_id": "pawn",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Pea Pawn"
+    },
+    {
+      "file": "units_hd/pawn@2x.png",
+      "kind": "unit_hd",
+      "card_id": "pawn",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Pea Pawn"
+    },
+    {
+      "file": "cards/pawn.png",
+      "kind": "card_portrait",
+      "card_id": "pawn",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Pea Pawn"
+    },
+    {
+      "file": "units/queen.png",
+      "kind": "unit",
+      "card_id": "queen",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Pea Queen"
+    },
+    {
+      "file": "units_hd/queen@2x.png",
+      "kind": "unit_hd",
+      "card_id": "queen",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Pea Queen"
+    },
+    {
+      "file": "cards/queen.png",
+      "kind": "card_portrait",
+      "card_id": "queen",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Pea Queen"
+    },
+    {
+      "file": "units/kinglet.png",
+      "kind": "unit",
+      "card_id": "kinglet",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Kinglet"
+    },
+    {
+      "file": "units_hd/kinglet@2x.png",
+      "kind": "unit_hd",
+      "card_id": "kinglet",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Kinglet"
+    },
+    {
+      "file": "cards/kinglet.png",
+      "kind": "card_portrait",
+      "card_id": "kinglet",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Kinglet"
+    },
+    {
+      "file": "units/jester.png",
+      "kind": "unit",
+      "card_id": "jester",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Jester Pod"
+    },
+    {
+      "file": "units_hd/jester@2x.png",
+      "kind": "unit_hd",
+      "card_id": "jester",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Jester Pod"
+    },
+    {
+      "file": "cards/jester.png",
+      "kind": "card_portrait",
+      "card_id": "jester",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Jester Pod"
+    },
+    {
+      "file": "units/fence.png",
+      "kind": "unit",
+      "card_id": "fence",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Garden Fence"
+    },
+    {
+      "file": "units_hd/fence@2x.png",
+      "kind": "unit_hd",
+      "card_id": "fence",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Garden Fence"
+    },
+    {
+      "file": "cards/fence.png",
+      "kind": "card_portrait",
+      "card_id": "fence",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Garden Fence"
+    },
+    {
+      "file": "units/whistle.png",
+      "kind": "unit",
+      "card_id": "whistle",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Whistle Pea"
+    },
+    {
+      "file": "units_hd/whistle@2x.png",
+      "kind": "unit_hd",
+      "card_id": "whistle",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Whistle Pea"
+    },
+    {
+      "file": "cards/whistle.png",
+      "kind": "card_portrait",
+      "card_id": "whistle",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Whistle Pea"
+    },
+    {
+      "file": "units/catapult.png",
+      "kind": "unit",
+      "card_id": "catapult",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Cabbage Toss"
+    },
+    {
+      "file": "units_hd/catapult@2x.png",
+      "kind": "unit_hd",
+      "card_id": "catapult",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Cabbage Toss"
+    },
+    {
+      "file": "cards/catapult.png",
+      "kind": "card_portrait",
+      "card_id": "catapult",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Cabbage Toss"
+    },
+    {
+      "file": "units/pickle.png",
+      "kind": "unit",
+      "card_id": "pickle",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Pickle Guard"
+    },
+    {
+      "file": "units_hd/pickle@2x.png",
+      "kind": "unit_hd",
+      "card_id": "pickle",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Pickle Guard"
+    },
+    {
+      "file": "cards/pickle.png",
+      "kind": "card_portrait",
+      "card_id": "pickle",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Pickle Guard"
+    },
+    {
+      "file": "units/dizzy.png",
+      "kind": "unit",
+      "card_id": "dizzy",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Dizzy Pod"
+    },
+    {
+      "file": "units_hd/dizzy@2x.png",
+      "kind": "unit_hd",
+      "card_id": "dizzy",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Dizzy Pod"
+    },
+    {
+      "file": "cards/dizzy.png",
+      "kind": "card_portrait",
+      "card_id": "dizzy",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Dizzy Pod"
+    },
+    {
+      "file": "effects/meteor.png",
+      "kind": "spell",
+      "card_id": "meteor",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Fart Meteor"
+    },
+    {
+      "file": "units_hd/meteor@2x.png",
+      "kind": "spell_hd",
+      "card_id": "meteor",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Fart Meteor"
+    },
+    {
+      "file": "cards/meteor.png",
+      "kind": "card_portrait",
+      "card_id": "meteor",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Fart Meteor"
+    },
+    {
+      "file": "effects/butter.png",
+      "kind": "spell",
+      "card_id": "butter",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Butter Pat"
+    },
+    {
+      "file": "units_hd/butter@2x.png",
+      "kind": "spell_hd",
+      "card_id": "butter",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Butter Pat"
+    },
+    {
+      "file": "cards/butter.png",
+      "kind": "card_portrait",
+      "card_id": "butter",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Butter Pat"
+    },
+    {
+      "file": "effects/compost.png",
+      "kind": "spell",
+      "card_id": "compost",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 4,
+      "name": "Compost"
+    },
+    {
+      "file": "units_hd/compost@2x.png",
+      "kind": "spell_hd",
+      "card_id": "compost",
+      "frame_w": 128,
+      "frame_h": 128,
+      "frames": 4,
+      "name": "Compost"
+    },
+    {
+      "file": "cards/compost.png",
+      "kind": "card_portrait",
+      "card_id": "compost",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "name": "Compost"
+    },
+    {
+      "file": "towers/princess_tower_red.png",
+      "kind": "tower",
+      "frame_w": 96,
+      "frame_h": 128,
+      "frames": 1,
+      "team": "red",
+      "tower": "princess_tower"
+    },
+    {
+      "file": "towers/princess_tower_red@2x.png",
+      "kind": "tower_hd",
+      "frame_w": 192,
+      "frame_h": 256,
+      "frames": 1,
+      "team": "red",
+      "tower": "princess_tower"
+    },
+    {
+      "file": "towers/princess_tower_blue.png",
+      "kind": "tower",
+      "frame_w": 96,
+      "frame_h": 128,
+      "frames": 1,
+      "team": "blue",
+      "tower": "princess_tower"
+    },
+    {
+      "file": "towers/princess_tower_blue@2x.png",
+      "kind": "tower_hd",
+      "frame_w": 192,
+      "frame_h": 256,
+      "frames": 1,
+      "team": "blue",
+      "tower": "princess_tower"
+    },
+    {
+      "file": "towers/king_tower_red.png",
+      "kind": "tower",
+      "frame_w": 128,
+      "frame_h": 160,
+      "frames": 1,
+      "team": "red",
+      "tower": "king_tower"
+    },
+    {
+      "file": "towers/king_tower_red@2x.png",
+      "kind": "tower_hd",
+      "frame_w": 256,
+      "frame_h": 320,
+      "frames": 1,
+      "team": "red",
+      "tower": "king_tower"
+    },
+    {
+      "file": "towers/king_tower_blue.png",
+      "kind": "tower",
+      "frame_w": 128,
+      "frame_h": 160,
+      "frames": 1,
+      "team": "blue",
+      "tower": "king_tower"
+    },
+    {
+      "file": "towers/king_tower_blue@2x.png",
+      "kind": "tower_hd",
+      "frame_w": 256,
+      "frame_h": 320,
+      "frames": 1,
+      "team": "blue",
+      "tower": "king_tower"
+    },
+    {
+      "file": "towers/tower_archer.png",
+      "kind": "tower_archer",
+      "card_id": "archer",
+      "frame_w": 48,
+      "frame_h": 48,
+      "frames": 4,
+      "note": "[idle, idle-alt, idle-alt, shoot]; draw on top of princess_tower_* (the tower art also has a baked-in archer)"
+    },
+    {
+      "file": "tiles/grass.png",
+      "kind": "tile",
+      "frame_w": 32,
+      "frame_h": 32,
+      "frames": 1,
+      "tile": "grass"
+    },
+    {
+      "file": "tiles/grass@2x.png",
+      "kind": "tile",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 1,
+      "tile": "grass"
+    },
+    {
+      "file": "tiles/path.png",
+      "kind": "tile",
+      "frame_w": 32,
+      "frame_h": 32,
+      "frames": 1,
+      "tile": "path"
+    },
+    {
+      "file": "tiles/path@2x.png",
+      "kind": "tile",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 1,
+      "tile": "path"
+    },
+    {
+      "file": "tiles/river.png",
+      "kind": "tile",
+      "frame_w": 32,
+      "frame_h": 32,
+      "frames": 1,
+      "tile": "river"
+    },
+    {
+      "file": "tiles/river@2x.png",
+      "kind": "tile",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 1,
+      "tile": "river"
+    },
+    {
+      "file": "tiles/bridge.png",
+      "kind": "tile",
+      "frame_w": 32,
+      "frame_h": 32,
+      "frames": 1,
+      "tile": "bridge"
+    },
+    {
+      "file": "tiles/bridge@2x.png",
+      "kind": "tile",
+      "frame_w": 64,
+      "frame_h": 64,
+      "frames": 1,
+      "tile": "bridge"
+    },
+    {
+      "file": "portraits/sprout.png",
+      "kind": "rival_portrait",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "face_id": "sprout"
+    },
+    {
+      "file": "portraits/sprout@2x.png",
+      "kind": "rival_portrait_hd",
+      "frame_w": 192,
+      "frame_h": 192,
+      "frames": 1,
+      "face_id": "sprout"
+    },
+    {
+      "file": "portraits/captain.png",
+      "kind": "rival_portrait",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "face_id": "captain"
+    },
+    {
+      "file": "portraits/captain@2x.png",
+      "kind": "rival_portrait_hd",
+      "frame_w": 192,
+      "frame_h": 192,
+      "frames": 1,
+      "face_id": "captain"
+    },
+    {
+      "file": "portraits/clerk.png",
+      "kind": "rival_portrait",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "face_id": "clerk"
+    },
+    {
+      "file": "portraits/clerk@2x.png",
+      "kind": "rival_portrait_hd",
+      "frame_w": 192,
+      "frame_h": 192,
+      "frames": 1,
+      "face_id": "clerk"
+    },
+    {
+      "file": "portraits/knight.png",
+      "kind": "rival_portrait",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "face_id": "knight"
+    },
+    {
+      "file": "portraits/knight@2x.png",
+      "kind": "rival_portrait_hd",
+      "frame_w": 192,
+      "frame_h": 192,
+      "frames": 1,
+      "face_id": "knight"
+    },
+    {
+      "file": "portraits/queen.png",
+      "kind": "rival_portrait",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "face_id": "queen"
+    },
+    {
+      "file": "portraits/queen@2x.png",
+      "kind": "rival_portrait_hd",
+      "frame_w": 192,
+      "frame_h": 192,
+      "frames": 1,
+      "face_id": "queen"
+    },
+    {
+      "file": "portraits/cpu.png",
+      "kind": "rival_portrait",
+      "frame_w": 96,
+      "frame_h": 96,
+      "frames": 1,
+      "face_id": "cpu"
+    },
+    {
+      "file": "portraits/cpu@2x.png",
+      "kind": "rival_portrait_hd",
+      "frame_w": 192,
+      "frame_h": 192,
+      "frames": 1,
+      "face_id": "cpu"
+    },
+    {
+      "file": "ui/logo.png",
+      "kind": "logo",
+      "frame_w": 320,
+      "frame_h": 195,
+      "frames": 1
+    },
+    {
+      "file": "ui/logo@2x.png",
+      "kind": "logo",
+      "frame_w": 640,
+      "frame_h": 389,
+      "frames": 1
+    }
+  ]
 }

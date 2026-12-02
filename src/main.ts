@@ -1,9 +1,8 @@
+import { drawText } from './font';
 import { Game } from './game';
 import { JOIN, VW, VH } from './layout';
-import { bootSheets } from './sheets';
+import { preloadSheets, sheetProgress, sheetsReady } from './sheets';
 import './style.css';
-
-bootSheets();
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctxMaybe = canvas.getContext('2d', { alpha: false });
@@ -111,11 +110,35 @@ if (room) game.openJoin(true, room);
 
 window.addEventListener('resize', resize);
 resize();
-game.start();
 
+let started = false;
 function paint() {
   resize();
+  if (!sheetsReady()) {
+    drawLoading(ctx);
+    requestAnimationFrame(paint);
+    return;
+  }
+  if (!started) {
+    started = true;
+    game.start();
+  }
   game.draw(ctx);
   requestAnimationFrame(paint);
 }
+void preloadSheets();
 requestAnimationFrame(paint);
+
+function drawLoading(ctx: CanvasRenderingContext2D) {
+  const { done, total } = sheetProgress();
+  const p = total > 0 ? Math.max(0, Math.min(1, done / total)) : 0;
+  ctx.fillStyle = '#102216';
+  ctx.fillRect(0, 0, VW, VH);
+  drawText(ctx, 'LEAGUE OF PEAS', VW / 2, 300, 3, '#ffc857', 'center');
+  drawText(ctx, 'GROWING THE GARDEN', VW / 2, 360, 1, '#d8ffe6', 'center');
+  ctx.fillStyle = '#1b4332';
+  ctx.fillRect(48, 400, 294, 18);
+  ctx.fillStyle = '#b6f04a';
+  ctx.fillRect(50, 402, Math.round(290 * p), 14);
+  drawText(ctx, `${Math.round(p * 100)}`, VW / 2, 440, 2, '#f4fff6', 'center');
+}
