@@ -50,16 +50,53 @@ export function unitSprite(card: CardId, team: 0 | 1, frame: number, tier: 1 | 2
   const hit = cache.get(key);
   if (hit) return hit;
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 72;
+  canvas.width = 128;
+  canvas.height = 144;
   const ctx = canvas.getContext('2d')!;
-  const p = pen(ctx, 2, 32, 40);
-  paint(p, card, team === 0 ? RED : BLUE, frame % 2, frame === 2, aimUp);
+  const raw = pen(ctx, 2, 64, 84);
+  const p: Pen = {
+    dot: (x, y, c) => raw.dot(x * 2, y * 2, c),
+    rect: (x, y, w, h, c) => raw.rect(x * 2, y * 2, Math.max(1, w * 2), Math.max(1, h * 2), c),
+    blob: (cx, cy, r, c) => raw.blob(cx * 2, cy * 2, r * 2, c),
+  };
+  const attack = frame >= 4;
+  const step = frame % 4;
+  paint(p, card, team === 0 ? RED : BLUE, step, attack, aimUp);
+  raw.dot(-10, -8, P3);
+  raw.dot(6, -6, 'rgba(255,255,255,0.0)');
+  if (attack) raw.rect(8, -4, 3, 2, CREAM);
   if (tier === 2) {
     p.rect(-8, -16, 3, 3, GOLD);
     p.rect(-5, -18, 3, 5, GOLD);
     p.rect(-2, -16, 3, 3, GOLD);
     p.dot(-4, -17, CREAM);
+    raw.rect(-18, -30, 2, 6, GOLD);
+    raw.rect(-14, -34, 6, 2, GOLD);
+  }
+  cache.set(key, canvas);
+  return canvas;
+}
+
+export type FaceId = 'sprout' | 'captain' | 'clerk' | 'knight' | 'queen' | 'cpu';
+
+export function portrait(face: FaceId, frame: number): HTMLCanvasElement {
+  const key = `face:${face}:${frame % 4}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  const card: CardId =
+    face === 'captain' ? 'stretch' : face === 'clerk' ? 'clerk' : face === 'knight' ? 'knight' : face === 'queen' ? 'queen' : 'soldier';
+  const body = unitSprite(card, face === 'cpu' ? 1 : 0, frame % 4, face === 'queen' ? 2 : 1, true);
+  ctx.drawImage(body, 8, 4, 80, 88);
+  if (face === 'cpu') {
+    ctx.fillStyle = '#ffc857';
+    ctx.fillRect(28, 18, 40, 8);
+    ctx.fillStyle = '#102016';
+    ctx.fillRect(34, 20, 8, 4);
+    ctx.fillRect(54, 20, 8, 4);
   }
   cache.set(key, canvas);
   return canvas;
@@ -137,11 +174,18 @@ function paint(p: Pen, card: CardId, team: string, step: number, attack: boolean
 }
 
 function legs(p: Pen, step: number, spread: number) {
-  const a = step ? 1 : 0;
+  const phase = [
+    [0, 2],
+    [2, 0],
+    [1, -1],
+    [-1, 2],
+  ][step % 4];
+  const a = phase[0];
+  const b = phase[1];
   p.rect(-spread, 4, 3, 5 + a, INK);
-  p.rect(spread - 2, 4, 3, 6 - a, INK);
-  p.rect(-spread, 8 + a, 3, 2, '#6b4a2e');
-  p.rect(spread - 2, 9 - a, 3, 2, '#6b4a2e');
+  p.rect(spread - 2, 4, 3, 5 + b, INK);
+  p.rect(-spread, 8 + Math.max(0, a), 3, 2, '#6b4a2e');
+  p.rect(spread - 2, 8 + Math.max(0, b), 3, 2, '#6b4a2e');
 }
 
 function eyes(p: Pen, cy: number, attack: boolean) {
@@ -202,11 +246,11 @@ export function arenaBackground(): HTMLCanvasElement {
   c.width = ARENA_W;
   c.height = ARENA_H;
   const ctx = c.getContext('2d')!;
-  for (let y = 0; y < ARENA_H; y += 4) {
-    for (let x = 0; x < ARENA_W; x += 4) {
+  for (let y = 0; y < ARENA_H; y += 2) {
+    for (let x = 0; x < ARENA_W; x += 2) {
       const n = (x * 13 + y * 17) % 23;
       ctx.fillStyle = n < 3 ? '#243818' : n > 19 ? '#4f7a38' : '#3a5a28';
-      ctx.fillRect(x, y, 4, 4);
+      ctx.fillRect(x, y, 2, 2);
       if (n === 7) {
         ctx.fillStyle = '#f2d16b';
         ctx.fillRect(x + 1, y + 1, 2, 2);

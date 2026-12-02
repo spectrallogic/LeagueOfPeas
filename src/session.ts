@@ -4,8 +4,8 @@ import type { PlayerId } from './world';
 export const INPUT_DELAY = 8;
 
 export type NetMsg =
-  | { t: 'hello'; v: number; deck: string[] }
-  | { t: 'start'; v: number; seed: number; deck0: string[]; deck1: string[] }
+  | { t: 'hello'; v: number; deck: string[]; avatar?: string }
+  | { t: 'start'; v: number; seed: number; deck0: string[]; deck1: string[]; avatar0?: string; avatar1?: string }
   | { t: 'in'; tick: number; cmd: Cmd | null }
   | { t: 'hb'; through: number }
   | { t: 'hash'; tick: number; h: number }

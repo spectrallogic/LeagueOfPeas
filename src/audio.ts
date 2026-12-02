@@ -37,7 +37,9 @@ const MELODY = [
   69, 69, 67, 65, 64, 62, 60, 62, 65, 69, 67, 65, 64, 62, 64, 65,
   72, 69, 67, 65, 69, 67, 64, 62, 60, 62, 65, 64, 62, 0, 0, 0,
 ];
-const BASS = [38, 0, 38, 0, 41, 0, 41, 0, 36, 0, 36, 0, 38, 0, 43, 0];
+const BASS = [38, 0, 38, 38, 41, 0, 41, 36, 36, 0, 36, 43, 38, 0, 43, 41];
+const TITLE_LEAD = [67, 0, 69, 67, 64, 0, 62, 0, 60, 62, 64, 0, 67, 69, 67, 0];
+const TITLE_BASS = [43, 0, 43, 0, 38, 0, 36, 0];
 
 function noiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
   const n = Math.floor(ctx.sampleRate * seconds);
@@ -62,6 +64,22 @@ export class AudioBus {
   private started = false;
   private lastFart = 0;
   private noise: AudioBuffer | null = null;
+  private scene: 'title' | 'battle' = 'title';
+  private heat = 0;
+
+  setScene(scene: 'title' | 'battle', heat = 0) {
+    this.scene = scene;
+    this.heat = heat;
+  }
+
+  /** Short farty mouth noise for the rival portrait. Silent when muted. */
+  mouth() {
+    if (!this.ctx || !this.master || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.tone(t, 140, 0.09, 'sawtooth', 0.05);
+    this.tone(t + 0.08, 90, 0.11, 'square', 0.04);
+    this.fart('toot');
+  }
 
   unlock() {
     if (!this.ctx) {
@@ -208,35 +226,45 @@ export class AudioBus {
 
   private pumpMusic() {
     if (!this.ctx || !this.master || this.muted) return;
-    const beat = 0.214;
+    const beat = this.scene === 'title' ? 0.2 : this.heat >= 2 ? 0.132 : this.heat === 1 ? 0.15 : 0.168;
+    const length = this.scene === 'title' ? TITLE_LEAD.length : MELODY.length;
     while (this.nextNote < this.ctx.currentTime + 0.25) {
-      this.note(this.step, this.nextNote);
-      this.step = (this.step + 1) % MELODY.length;
+      this.note(this.step % length, this.nextNote);
+      this.step++;
       this.nextNote += beat;
     }
   }
 
   private note(step: number, time: number) {
     if (!this.ctx || !this.master) return;
-    const m = MELODY[step];
-    if (m) this.tone(time, 440 * 2 ** ((m - 69) / 12), 0.18, 'square', 0.035);
-    const b = BASS[step % BASS.length];
-    if (b) this.tone(time, 440 * 2 ** ((b - 69) / 12), 0.22, 'triangle', 0.05);
-    if (step % 2 === 1 && this.noise) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noise;
-      const hp = this.ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 4000;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.03, time);
-      g.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
-      src.connect(hp);
-      hp.connect(g);
-      g.connect(this.master);
-      src.start(time);
-      src.stop(time + 0.05);
-    }
+    const lead = this.scene === 'title' ? TITLE_LEAD : MELODY;
+    const m = lead[step % lead.length];
+    const vol = this.heat >= 2 ? 0.05 : 0.034;
+    if (m) this.tone(time, 440 * 2 ** ((m - 69) / 12), 0.16, 'square', vol);
+    if (this.heat >= 1 && m) this.tone(time, 440 * 2 ** ((m + 7 - 69) / 12), 0.12, 'square', 0.018);
+    const b = (this.scene === 'title' ? TITLE_BASS : BASS)[step % (this.scene === 'title' ? TITLE_BASS.length : BASS.length)];
+    if (b) this.tone(time, 440 * 2 ** ((b - 69) / 12), 0.18, 'triangle', this.heat >= 2 ? 0.07 : 0.05);
+    if (!this.noise) return;
+    const drum = step % 8;
+    if (drum === 0 || drum === 4 || (this.heat >= 2 && drum % 2 === 0)) this.hat(time, drum === 4 ? 1800 : 240, drum === 4 ? 0.07 : 0.09);
+    if (this.heat >= 1 && drum % 2 === 1) this.hat(time, 5000, 0.025);
+  }
+
+  private hat(time: number, freq: number, vol: number) {
+    if (!this.ctx || !this.master || !this.noise) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = freq > 1000 ? 'highpass' : 'lowpass';
+    filter.frequency.value = freq;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.master);
+    src.start(time);
+    src.stop(time + 0.07);
   }
 
   private tone(time: number, freq: number, dur: number, type: OscillatorType, vol: number) {
