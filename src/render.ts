@@ -411,7 +411,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, 
   const spr = unitSprite(u.card, u.owner === m.me ? 0 : 1, frame, u.tier, u.owner === m.me);
   const dead = u.alive ? 0 : Math.min(1, u.deadT / 0.7);
   const hop = u.hopT > 0 ? Math.sin((1 - u.hopT / 0.32) * Math.PI) * 22 : 0;
-  const scale = u.card === 'podlings' ? 48 : u.tier === 2 ? 80 : 68;
+  const scale = u.card === 'podlings' ? 40 : u.tier === 2 ? 64 : 52;
   ctx.save();
   ctx.globalAlpha = 1 - dead;
   ctx.translate(x, y - hop);

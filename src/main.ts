@@ -1,6 +1,9 @@
 import { Game } from './game';
 import { JOIN, VW, VH } from './layout';
+import { bootSheets } from './sheets';
 import './style.css';
+
+bootSheets();
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctxMaybe = canvas.getContext('2d', { alpha: false });

@@ -1,6 +1,7 @@
 import './ai';
-import { DEFAULT_DECK } from './cards';
+import { CARD_LIST, DEFAULT_DECK } from './cards';
 import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode } from './room';
+import { parseManifest } from './sheets';
 import { DT, Sim } from './sim';
 import { Session, type NetMsg } from './session';
 
@@ -174,8 +175,30 @@ function testRooms() {
   assert(explainPeerError(new Error('Timed out reaching the host.')).includes('Retry'), 'timeout copy');
 }
 
+function testSheets() {
+  const parsed = parseManifest({
+    _readme: 'ignore me',
+    soldier: { file: 'soldier.png', frameW: 64, frameH: 72, frames: 8 },
+    nope: { file: '../secret.png', frameW: 8, frameH: 8, frames: 1 },
+    bad: { file: 'bad.png', frameW: 0, frameH: 8, frames: 1 },
+    sheets: { soldier: { file: 'nested.png', frameW: 8, frameH: 8, frames: 1 } },
+  });
+  assert(parsed.soldier?.file === 'soldier.png', 'sheet file');
+  assert(parsed.soldier?.frames === 8, 'sheet frames');
+  assert(!parsed.nope, 'reject paths outside the sprites folder');
+  assert(!parsed.bad, 'reject empty frames');
+  assert(!parsed.sheets, 'a sheets key is not itself a sprite');
+  const wrapped = parseManifest({
+    sheets: { jester: { file: 'jester.png', frameW: 32, frameH: 32, frames: 4 } },
+  });
+  assert(wrapped.jester?.frameW === 32, 'wrapped manifest');
+  assert(CARD_LIST.length === 22, 'card count');
+  assert(new Set(CARD_LIST).size === CARD_LIST.length, 'card ids are unique');
+}
+
 function main() {
   testRooms();
+  testSheets();
   testPlainDeterminism();
   testMergeAndMeteor();
   testKnightAndRook();

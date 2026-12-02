@@ -1,0 +1,3 @@
+{
+  "_readme": "Map a card id to a PNG strip in this folder: { \"file\": \"soldier.png\", \"frameW\": 64, \"frameH\": 72, \"frames\": 8 }. Frames run left to right. Row 0 is your team, row 1 the opponent. Rows 2 and 3 are the merged tier. A missing file keeps the drawn sprite."
+}
