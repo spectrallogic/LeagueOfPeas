@@ -1,6 +1,6 @@
 import './ai';
 import QRCode from 'qrcode';
-import { CARDS, CARD_LIST, MERGE_RADIUS, PRESETS, playCost, sanitizeDeck, type CardId } from './cards';
+import { CARDS, CARD_LIST, MERGE_RADIUS, PRESETS, STARTER_DECK, playCost, sanitizeDeck, type CardId } from './cards';
 import { textWidth } from './font';
 import { AudioBus } from './audio';
 import {
@@ -26,6 +26,19 @@ import {
 import { PeaLink } from './net';
 import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode, roomUrl } from './room';
 import { render, type Bubble, type DragState, type Particle } from './render';
+import {
+  emptyProfile,
+  exportCode,
+  hydrate,
+  importCode,
+  isUnlocked,
+  levelFor,
+  levelNeeded,
+  loadLocal,
+  remember,
+  unlockedCards,
+  type Profile,
+} from './save';
 import { DT, Sim, type Cmd, type GameEvent } from './sim';
 import { Session, type NetMsg } from './session';
 import { flip, nearestLegal, type PlayerId } from './world';
@@ -95,15 +108,24 @@ export class Game {
   idleAt = 8;
   deckScroll = 0;
   deckDrag: { y: number; scroll: number; moved: boolean } | null = null;
+  profile: Profile = emptyProfile();
+  cardSheet = false;
+  rewarded = false;
 
   constructor() {
     this.muted = localStorage.getItem(MUTE_KEY) === '1';
     this.audio.setMuted(this.muted);
+    this.profile = loadLocal();
     try {
-      this.deck = sanitizeDeck(JSON.parse(localStorage.getItem(DECK_KEY) || 'null'));
+      this.deck = this.fitDeck(sanitizeDeck(JSON.parse(localStorage.getItem(DECK_KEY) || 'null')));
     } catch {
-      this.deck = sanitizeDeck(null);
+      this.deck = this.fitDeck(sanitizeDeck(null));
     }
+    void hydrate(this.profile).then((profile) => {
+      this.profile = profile;
+      this.deck = this.fitDeck(this.deck);
+      this.saveDeck();
+    });
     this.focus = this.deck[0] ?? 'soldier';
     const saved = localStorage.getItem('lop-face');
     if (saved && (FACES as readonly string[]).includes(saved)) this.face = saved as (typeof FACES)[number];
@@ -174,6 +196,10 @@ export class Game {
     }
     const simNow = this.sim;
     if (this.link) this.debug = this.link.debugLine();
+    if (simNow?.phase === 'end' && !this.rewarded) {
+      this.rewarded = true;
+      this.grantXp();
+    }
     const heat = simNow && simNow.phase === 'ot' ? 2 : simNow && simNow.phase === 'reg' && simNow.timeLeft < 60 ? 1 : 0;
     this.audio.setScene(this.screen === 'match' ? 'battle' : 'title', heat);
     this.publish();
@@ -216,6 +242,9 @@ export class Game {
       rivalFace: this.mode === 'ai' ? 'cpu' : this.rivalFace,
       rivalLine: performance.now() / 1000 < this.rivalUntil ? this.rivalLine : '',
       glows: this.mergeGlows(),
+      level: levelFor(this.profile.xp),
+      xp: this.profile.xp,
+      cardSheet: this.cardSheet,
     });
   }
 
@@ -296,6 +325,26 @@ export class Game {
       return;
     }
     if (this.screen === 'deck') {
+      if (hit({ x: 240, y: 40, w: 70, h: 22 }, x, y)) {
+        this.exportSave();
+        return;
+      }
+      if (hit({ x: 312, y: 40, w: 70, h: 22 }, x, y)) {
+        this.importSave();
+        return;
+      }
+      if (this.cardSheet) {
+        if (isUnlocked(this.profile.xp, this.focus) && hit({ x: 32, y: 500, w: 156, h: 36 }, x, y)) {
+          this.addCopy(this.focus);
+          return;
+        }
+        if (hit({ x: 202, y: 500, w: 156, h: 36 }, x, y)) {
+          this.removeCopy(this.focus);
+          return;
+        }
+        if (hit({ x: 16, y: 300, w: 358, h: 250 }, x, y)) return;
+        this.cardSheet = false;
+      }
       if (hit(DECK.back, x, y)) {
         if (this.deck.length === 8) this.screen = 'title';
         else this.ping('Pick exactly 8 peas');
@@ -303,8 +352,9 @@ export class Game {
       }
       PRESETS.forEach((p, i) => {
         if (hit(DECK.presets[i], x, y)) {
-          this.deck = [...p.deck];
-          this.focus = p.deck[0];
+          if (p.deck.some((id) => !isUnlocked(this.profile.xp, id))) this.ping('Some of those are still locked');
+          this.deck = this.fitDeck(p.deck);
+          this.focus = this.deck[0] ?? 'soldier';
           this.saveDeck();
           this.audio.blip();
         }
@@ -315,7 +365,7 @@ export class Game {
         if (cell.y < DECK_CLIP.y0 || cell.y > DECK_CLIP.y1) return;
         if (!hit(cell, x, y)) return;
         this.focus = id;
-        this.cycleCard(id);
+        this.cardSheet = true;
       });
       return;
     }
@@ -357,6 +407,90 @@ export class Game {
         }
       }
     }
+  }
+
+  private fitDeck(deck: CardId[]): CardId[] {
+    const open = new Set(unlockedCards(this.profile.xp));
+    const out: CardId[] = [];
+    for (const id of deck) {
+      if (!open.has(id)) continue;
+      if (out.filter((c) => c === id).length >= 2) continue;
+      out.push(id);
+    }
+    for (const id of STARTER_DECK) {
+      if (out.length >= 8) break;
+      if (out.filter((c) => c === id).length >= 2) continue;
+      out.push(id);
+    }
+    while (out.length < 8) out.push('soldier');
+    return sanitizeDeck(out.slice(0, 8));
+  }
+
+  private addCopy(id: CardId) {
+    if (!isUnlocked(this.profile.xp, id)) {
+      this.ping(`Unlocks at level ${levelNeeded(id)}`);
+      return;
+    }
+    if (this.deck.filter((c) => c === id).length >= 2) {
+      this.ping('Already have two');
+      return;
+    }
+    if (this.deck.length >= 8) {
+      this.ping('Deck is full');
+      return;
+    }
+    this.deck = [...this.deck, id];
+    this.saveDeck();
+    this.audio.blip();
+  }
+
+  private removeCopy(id: CardId) {
+    const idx = this.deck.lastIndexOf(id);
+    if (idx < 0) return;
+    const next = this.deck.slice();
+    next.splice(idx, 1);
+    this.deck = next;
+    this.saveDeck();
+  }
+
+  private exportSave() {
+    const code = exportCode(this.profile);
+    void navigator.clipboard.writeText(code).then(
+      () => this.ping('Save code copied'),
+      () => this.ping('Could not copy the code'),
+    );
+  }
+
+  private importSave() {
+    const raw = window.prompt('Paste a PEA1 save code');
+    if (!raw) return;
+    const next = importCode(raw);
+    if (!next) {
+      this.ping('That code is not valid');
+      return;
+    }
+    this.profile = next;
+    this.deck = this.fitDeck(this.deck);
+    void remember(next);
+    this.saveDeck();
+    this.ping(`Level ${levelFor(next.xp)} restored`);
+  }
+
+  private grantXp() {
+    const sim = this.sim;
+    if (!sim) return;
+    let xp = 15;
+    if (sim.winner === this.me) xp += 25;
+    else if (sim.draw) xp += 8;
+    xp += sim.crowns(this.me) * 5;
+    this.profile = {
+      ...this.profile,
+      xp: this.profile.xp + xp,
+      plays: this.profile.plays + 1,
+      wins: this.profile.wins + (sim.winner === this.me ? 1 : 0),
+    };
+    void remember(this.profile);
+    this.ping(`+${xp} XP`);
   }
 
   private cycleCard(id: CardId) {
@@ -456,6 +590,7 @@ export class Game {
     const seed = (Math.random() * 1e9) >>> 0;
     this.deck0 = [...this.deck];
     this.deck1 = [...this.deck];
+    this.rewarded = false;
     this.sim = new Sim(seed, this.deck0, this.deck1, [1], 3);
     this.session = null;
     this.acc = 0;
@@ -597,6 +732,7 @@ export class Game {
   }
 
   private beginMp(seed: number, me: PlayerId) {
+    this.rewarded = false;
     this.mode = 'mp';
     this.me = me;
     this.oppName = 'RIVAL';

@@ -78,6 +78,7 @@ export interface Unit {
   aimY: number;
   yoink: number;
   haste: number;
+  slow: number;
 }
 
 export interface Tower {
@@ -448,7 +449,7 @@ export class Sim {
   }
 
   private spawn(owner: PlayerId, inst: CardInst, x: number, y: number) {
-    const count = inst.card === 'podlings' ? 3 : 1;
+    const count = inst.card === 'podlings' || inst.card === 'berry' ? 3 : 1;
     const offs = count === 3 ? [[-16, 8], [16, 8], [0, -12]] : [[0, 0]];
     for (let i = 0; i < count; i++) {
       if (this.countUnits(owner) >= 16) break;
@@ -494,6 +495,7 @@ export class Sim {
         aimY: py,
         yoink: 0,
         haste: 0,
+        slow: 0,
       };
       this.units.push(u);
     }
@@ -521,7 +523,7 @@ export class Sim {
 
   private fleeSpell(s: Spell) {
     for (const u of this.units) {
-      if (!u.alive || u.charging) continue;
+      if (!u.alive || u.charging || u.speed <= 0) continue;
       const dx = u.x - s.x;
       const dy = u.y - s.y;
       let d = Math.hypot(dx, dy);
@@ -537,15 +539,29 @@ export class Sim {
   }
 
   private detonate(s: Spell) {
+    const heal = s.card === 'glaze';
+    const snare = s.card === 'snare';
+    const pollen = s.card === 'pollen';
     for (const u of this.units) {
       if (!u.alive) continue;
       const dx = u.x - s.x;
       const dy = u.y - s.y;
       const d = Math.hypot(dx, dy);
       if (d > s.r) continue;
+      const friend = u.owner === s.owner;
+      if (heal) {
+        if (friend) u.hp = q(Math.min(u.maxHp, u.hp + (s.tier === 2 ? 100 : 70)));
+        continue;
+      }
+      if (pollen && friend) {
+        u.haste = Math.max(u.haste, 2.2);
+        continue;
+      }
+      if ((snare || pollen) && friend) continue;
+      if (snare || pollen) u.slow = Math.max(u.slow, snare ? 2.4 : 1.6);
       const fall = 1 - (d / s.r) * 0.4;
-      this.hurtUnit(u, s.dmg * fall);
-      if (d > 1) {
+      if (s.dmg > 0) this.hurtUnit(u, s.dmg * fall);
+      if (d > 1 && s.dmg > 0 && u.speed > 0) {
         u.x = q(clamp(u.x + (dx / d) * 20, u.radius, ARENA_W - u.radius));
         u.y = q(clamp(u.y + (dy / d) * 14, u.radius, ARENA_H - u.radius));
       }
@@ -578,8 +594,11 @@ export class Sim {
       if (u.comboWait > 0) u.comboWait = q(u.comboWait - DT);
       if (u.hopCd > 0) u.hopCd = q(u.hopCd - DT);
       if (u.haste > 0) u.haste = q(Math.max(0, u.haste - DT));
+      if (u.slow > 0) u.slow = q(Math.max(0, u.slow - DT));
       if (u.card === 'clerk') this.clerkPulse(u);
       if (u.card === 'whistle') this.whistle(u);
+      if (u.card === 'thorn') this.thornPulse(u);
+      if (u.card === 'box') this.boxMend(u);
       if (u.card !== 'rook' && this.insideTelegraph(u)) continue;
       if (u.card === 'rook' && u.charging) this.chargeRook(u);
       else if (u.card === 'knight' || u.card === 'jester') this.updateKnight(u);
@@ -761,6 +780,23 @@ export class Sim {
     }
   }
 
+  private thornPulse(u: Unit) {
+    u.special = q(u.special + DT);
+    if (u.special < 1.2) return;
+    u.special = 0;
+    for (const o of this.units) {
+      if (!o.alive || o.owner === u.owner) continue;
+      if (Math.hypot(o.x - u.x, o.y - u.y) <= 70) this.hurtUnit(o, 8);
+    }
+  }
+
+  private boxMend(u: Unit) {
+    u.special = q(u.special + DT);
+    if (u.special < 2) return;
+    u.special = 0;
+    this.mendFriends(u);
+  }
+
   private whistle(u: Unit) {
     u.special = q(u.special + DT);
     if (u.special < 3.2) return;
@@ -772,7 +808,8 @@ export class Sim {
   }
 
   private updateWalker(u: Unit) {
-    const ranged = u.card === 'archer' || u.card === 'clerk' || u.card === 'catapult' || u.card === 'queen';
+    const ranged =
+      u.card === 'archer' || u.card === 'clerk' || u.card === 'catapult' || u.card === 'queen' || u.card === 'turret' || u.card === 'tomato';
     const foe = this.nearestEnemy(u, ranged ? u.range : 136);
     if (foe && Math.hypot(foe.x - u.x, foe.y - u.y) <= u.range) {
       if (ranged && Math.hypot(foe.x - u.x, foe.y - u.y) < 42) {
@@ -797,7 +834,7 @@ export class Sim {
     const d = Math.hypot(dx, dy);
     if (d < 1) return;
     u.facing = dx >= 0 ? 1 : -1;
-    const pace = u.haste > 0 ? speed * 1.35 : speed;
+    const pace = (u.haste > 0 ? speed * 1.35 : speed) * (u.slow > 0 ? 0.5 : 1);
     u.x = q(u.x + (dx / d) * pace * DT);
     u.y = q(u.y + (dy / d) * pace * DT);
   }
@@ -1260,6 +1297,9 @@ function spellOf(id: CardId): { delay: number; radius: number; refund: number } 
   if (id === 'meteor') return { delay: 1.15, radius: 82, refund: 0 };
   if (id === 'butter') return { delay: 0.7, radius: 56, refund: 0 };
   if (id === 'compost') return { delay: 0.55, radius: 48, refund: 2 };
+  if (id === 'snare') return { delay: 0.65, radius: 58, refund: 0 };
+  if (id === 'pollen') return { delay: 0.5, radius: 66, refund: 0 };
+  if (id === 'glaze') return { delay: 0.4, radius: 52, refund: 0 };
   return null;
 }
 

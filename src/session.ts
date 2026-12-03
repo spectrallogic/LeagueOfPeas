@@ -13,7 +13,8 @@ export type NetMsg =
   | { t: 'needSnap' }
   | { t: 'rematch' }
   | { t: 'rematchGo'; seed: number }
-  | { t: 'bye' };
+  | { t: 'bye' }
+  | { t: 'ping' };
 
 /**
  * Delay-lockstep. Each peer finalizes inputs INPUT_DELAY ticks ahead.

@@ -249,6 +249,8 @@ export function tiledArena(): HTMLCanvasElement | null {
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = false;
   ctx.scale(scale, scale);
+  ctx.fillStyle = '#3a5a28';
+  ctx.fillRect(0, 0, ARENA_W, ARENA_H);
   const cell = 32;
   const step = 28;
   for (let y = -4; y < ARENA_H; y += step) {
@@ -278,8 +280,20 @@ export function tiledArena(): HTMLCanvasElement | null {
       blit(ctx, tile, 0, x + ox + jx, y + jy, cell + 2, cell + 2);
     }
   }
+  if (bakeIsBlank(canvas)) return null;
   arena = canvas;
   return canvas;
+}
+
+function bakeIsBlank(canvas: HTMLCanvasElement): boolean {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return true;
+  try {
+    const pixel = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
+    return pixel[3] < 16;
+  } catch {
+    return false;
+  }
 }
 
 /** Load the pack. A missing file leaves that sprite on the procedural drawing. */

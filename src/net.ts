@@ -33,8 +33,12 @@ export class PeaLink {
     if (document.visibilityState === 'visible') this.revive();
   };
 
+  private seq = 1;
+  private seen = new Set<number>();
+
   debugLine(): string {
-    return `${this.transport} ${this.relayLabel || 'relay'} / host ${this.hostState} / ${this.lastError || 'ok'}`;
+    const pipe = this.conn?.open ? `webrtc+${this.relayLabel || 'relay'}` : `relay ${this.relayLabel || 'relay'}`;
+    return `${pipe} / host ${this.hostState} / ${this.lastError || 'ok'}`;
   }
 
   async host(id: string): Promise<string> {
@@ -61,37 +65,42 @@ export class PeaLink {
     await this.relay.connect(id, (msg) => this.deliver(msg, 'relay'));
     this.relayLabel = this.relay.label;
     this.transport = 'relay';
-    const webrtc = await this.tryWebRtc(id);
-    if (!webrtc) this.dropPeer();
-    if (!this.locked) this.transport = webrtc ? 'webrtc' : 'relay';
-    this.locked = true;
-    if (!webrtc) this.lastError = this.lastError || 'webrtc timed out';
-    this.onStatus(this.transport === 'webrtc' ? 'Connected over WebRTC.' : 'WebRTC missed. Using the relay.');
+    void this.tryWebRtc(id).then((ok) => {
+      if (!ok) this.dropPeer();
+      this.lastError = ok ? '' : this.lastError || 'webrtc missed, relay on';
+      this.refresh();
+    });
+    this.onStatus('On the relay. WebRTC joins in if the networks allow it.');
     this.refresh();
   }
 
-  private deliver(msg: NetMsg, via: 'webrtc' | 'relay') {
-    if (this.locked && via !== this.transport) return;
-    if (!this.locked) {
-      this.transport = via;
-      this.locked = true;
-      this.refresh();
+  private deliver(msg: NetMsg & { n?: number }, _via: 'webrtc' | 'relay') {
+    if (msg.t === 'ping') {
+      this.hostState = 'yes';
+      this.lastError = '';
+      return;
+    }
+    if (typeof msg.n === 'number') {
+      if (this.seen.has(msg.n)) return;
+      this.seen.add(msg.n);
+      if (this.seen.size > 500) {
+        const oldest = this.seen.values().next().value;
+        if (oldest !== undefined) this.seen.delete(oldest);
+      }
     }
     this.onMessage(msg);
   }
 
   send(msg: NetMsg) {
-    if (!this.locked) {
-      this.relay.send(msg);
-      if (this.conn?.open) this.conn.send(msg);
-      return;
+    const body = { ...msg, n: this.seq++ } as unknown as NetMsg;
+    this.relay.send(body);
+    if (this.conn?.open) {
+      try {
+        this.conn.send(body);
+      } catch {
+        /* the relay copy still moves */
+      }
     }
-    if (this.transport === 'webrtc' && this.conn?.open) {
-      this.conn.send(msg);
-      return;
-    }
-    this.transport = 'relay';
-    this.relay.send(msg);
   }
 
   private openHostPeer(id: string): Promise<string> {
@@ -182,12 +191,23 @@ export class PeaLink {
   private watch(conn: DataConnection, done: (ok: boolean) => void) {
     this.conn = conn;
     conn.on('open', () => {
-      this.hostState = 'yes';
-      this.lastError = '';
-      done(true);
+      try {
+        conn.send({ t: 'ping' });
+      } catch {
+        /* the relay still carries the match */
+      }
     });
     conn.on('data', (data) => {
-      if (data && typeof data === 'object') this.deliver(data as NetMsg, 'webrtc');
+      if (!data || typeof data !== 'object') return;
+      const body = data as NetMsg;
+      if (body.t === 'ping') {
+        this.hostState = 'yes';
+        this.lastError = '';
+        done(true);
+        return;
+      }
+      this.deliver(body, 'webrtc');
+      done(true);
     });
     conn.on('close', () => this.onPipeClosed('webrtc'));
     conn.on('error', (err) => {
@@ -213,6 +233,11 @@ export class PeaLink {
       if (data && typeof data === 'object') this.deliver(data as NetMsg, 'webrtc');
     });
     conn.on('open', () => {
+      try {
+        conn.send({ t: 'ping' });
+      } catch {
+        /* relay remains the path until a ping comes back */
+      }
       this.refresh();
     });
     conn.on('close', () => this.onPipeClosed('webrtc'));

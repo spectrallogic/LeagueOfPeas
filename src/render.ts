@@ -1,4 +1,5 @@
-import { CARDS, CARD_LIST, PRESETS, averageCost, playCost, type CardId } from './cards';
+import { CARDS, CARD_LIST, PRESETS, averageCost, cardFacts, playCost, type CardId } from './cards';
+import { XP_PER_LEVEL, isUnlocked, levelNeeded } from './save';
 import { drawText } from './font';
 import {
   ARENA,
@@ -85,6 +86,9 @@ export interface FrameModel {
   rivalFace: string;
   rivalLine: string;
   glows: { x: number; y: number }[];
+  level: number;
+  xp: number;
+  cardSheet: boolean;
 }
 
 export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -135,6 +139,7 @@ function drawTitle(ctx: CanvasRenderingContext2D, m: FrameModel) {
   button(ctx, TITLE.help, 'HOW TO', 'ghost', 2);
   button(ctx, TITLE.mute, m.muted ? 'OFF' : 'SFX', 'ghost', 1);
   drawText(ctx, 'TWO PHONES. ONE GARDEN.', VW / 2, 758, 1, '#8fb89a', 'center');
+  drawText(ctx, `LV ${m.level}  ${m.xp % XP_PER_LEVEL}/${XP_PER_LEVEL} XP`, VW / 2, 786, 1, '#ffc857', 'center');
 }
 
 function drawHelp(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -177,20 +182,57 @@ function drawDeck(ctx: CanvasRenderingContext2D, m: FrameModel) {
     const r = deckCell(i, m.deckScroll);
     if (r.y + r.h < DECK_CLIP.y0 || r.y > DECK_CLIP.y1) return;
     const copies = m.deck.filter((c) => c === id).length;
-    panel(ctx, r, copies ? '#1d4a32' : '#15261c', copies ? '#ffc857' : '#3d6b4f');
+    const open = isUnlocked(m.xp, id);
+    panel(ctx, r, copies ? '#1d4a32' : '#15261c', copies ? '#ffc857' : open ? '#3d6b4f' : '#243028');
     drawCardArt(ctx, id, r.x + 4, r.y + 6, 40, 40);
-    drawText(ctx, CARDS[id].name, r.x + 46, r.y + 8, 1, '#f4fff6');
+    drawText(ctx, CARDS[id].name, r.x + 46, r.y + 8, 1, open ? '#f4fff6' : '#8a8178');
     drawText(ctx, `${CARDS[id].cost} ELIXIR`, r.x + 46, r.y + 26, 1, '#c77dff');
-    drawText(ctx, copies ? `X${copies}` : 'TAP', r.x + 46, r.y + 42, 1, copies ? '#ffc857' : '#8fb89a');
+    drawText(ctx, !open ? `LV ${levelNeeded(id)}` : copies ? `X${copies}` : 'TAP', r.x + 46, r.y + 42, 1, copies ? '#ffc857' : '#8fb89a');
   });
   ctx.restore();
   const focus = m.focus;
-  panel(ctx, DECK.detail, '#15261c', '#3d6b4f');
-  drawText(ctx, CARDS[focus].name, DECK.detail.x + 10, DECK.detail.y + 8, 2, '#ffc857');
-  wrap(ctx, `${CARDS[focus].blurb} ${CARDS[focus].counter}`, DECK.detail.x + 8, DECK.detail.y + 36, DECK.detail.w - 16, 1, '#d8ffe6');
-  drawText(ctx, `AVG ${averageCost(m.deck).toFixed(1)}`, DECK.detail.x + 8, DECK.detail.y + 120, 2, '#c77dff');
+  if (!m.cardSheet) {
+    panel(ctx, DECK.detail, '#15261c', '#3d6b4f');
+    drawText(ctx, CARDS[focus].name, DECK.detail.x + 10, DECK.detail.y + 8, 2, '#ffc857');
+    wrap(ctx, `${CARDS[focus].blurb} ${CARDS[focus].counter}`, DECK.detail.x + 8, DECK.detail.y + 36, DECK.detail.w - 16, 1, '#d8ffe6');
+    drawText(ctx, `AVG ${averageCost(m.deck).toFixed(1)}`, DECK.detail.x + 8, DECK.detail.y + 120, 2, '#c77dff');
+  } else {
+    drawText(ctx, `AVG ${averageCost(m.deck).toFixed(1)}`, 16, 600, 1, '#c77dff');
+  }
   PRESETS.forEach((p, i) => button(ctx, DECK.presets[i], p.name, 'ghost', 1));
   button(ctx, DECK.back, m.deck.length === 8 ? 'BACK TO TITLE' : 'NEED 8 PEAS', m.deck.length === 8 ? 'go' : 'ghost');
+  drawText(ctx, `LV ${m.level}`, 16, 48, 1, '#ffc857');
+  drawText(ctx, 'EXPORT', 250, 48, 1, '#8fb89a');
+  drawText(ctx, 'IMPORT', 320, 48, 1, '#8fb89a');
+  if (m.cardSheet) drawCardSheet(ctx, m);
+}
+
+const SHEET = { x: 16, y: 300, w: 358, h: 250 };
+const SHEET_ADD = { x: 32, y: 500, w: 156, h: 36 };
+const SHEET_DROP = { x: 202, y: 500, w: 156, h: 36 };
+
+function drawCardSheet(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  const id = m.focus;
+  const card = CARDS[id];
+  const facts = cardFacts(id);
+  const open = isUnlocked(m.xp, id);
+  ctx.fillStyle = 'rgba(7,20,12,0.55)';
+  ctx.fillRect(0, 140, VW, 520);
+  panel(ctx, SHEET, '#102216', '#ffc857');
+  drawCardArt(ctx, id, 28, 312, 72, 72);
+  drawText(ctx, card.name, 112, 314, 2, '#ffc857');
+  drawText(ctx, `${card.cost} ELIXIR`, 112, 340, 1, '#c77dff');
+  drawText(ctx, facts.type.toUpperCase(), 112, 356, 1, '#8fb89a');
+  drawText(ctx, `HP ${card.hp}  DMG ${card.dmg}`, 28, 396, 1, '#f4fff6');
+  drawText(ctx, `SPD ${card.speed}  RNG ${card.range}`, 28, 412, 1, '#f4fff6');
+  drawText(ctx, facts.duration.toUpperCase(), 28, 428, 1, '#d8ffe6');
+  wrap(ctx, facts.targets, 28, 446, 330, 1, '#b7e4c7');
+  wrap(ctx, card.blurb, 28, 468, 330, 1, '#f4fff6');
+  if (!open) drawText(ctx, `UNLOCKS AT LEVEL ${levelNeeded(id)}`, 195, 492, 1, '#ff5d73', 'center');
+  else {
+    button(ctx, SHEET_ADD, 'ADD COPY', 'go', 1);
+    button(ctx, SHEET_DROP, 'REMOVE', 'ghost', 1);
+  }
 }
 
 function drawLobby(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -231,6 +273,8 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     const mag = m.shake * 6;
     ctx.translate(Math.sin(m.now * 40) * mag, Math.cos(m.now * 35) * mag);
   }
+  ctx.fillStyle = '#2f4a22';
+  ctx.fillRect(ARENA.x, ARENA.y, ARENA_W, ARENA_H);
   const garden = arenaBackground();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(garden, ARENA.x, ARENA.y, ARENA_W, ARENA_H);
@@ -294,7 +338,13 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     ctx.arc(g.x, g.y, 22 + Math.sin(m.now * 8) * 2, 0, Math.PI * 2);
     ctx.stroke();
   }
-  for (const d of draws) d.fn();
+  for (const d of draws) {
+    try {
+      d.fn();
+    } catch {
+      /* one bad sprite cannot hide the garden */
+    }
+  }
 
   for (const pr of sim.projectiles) {
     const x = pr.px + (pr.x - pr.px) * m.alpha;
@@ -369,7 +419,8 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
   if (m.caption) {
     drawText(ctx, m.caption, VW / 2, 250, 4, '#ffc857', 'center');
   }
-  if (m.waiting) drawText(ctx, 'SYNCING', VW / 2, 300, 2, '#ffc857', 'center');
+  if (m.waiting) drawText(ctx, 'WAITING ON THE LINK', VW / 2, 300, 2, '#ffc857', 'center');
+  if (m.debug) drawText(ctx, m.debug.split('/')[0].trim(), VW / 2, 618, 1, '#d8ffe6', 'center');
   if (sim.phase === 'countdown') {
     const n = Math.ceil(sim.countdown);
     drawText(ctx, n > 0 ? String(n) : 'GO', VW / 2, 280, 8, '#f4fff6', 'center');
@@ -392,7 +443,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, m: FrameModel) {
   if (m.disconnected) {
     panel(ctx, { x: 24, y: 280, w: 342, h: 220 }, '#1b3024', '#ff5d73');
     drawText(ctx, 'DISCONNECTED', VW / 2, 310, 3, '#ff5d73', 'center');
-    wrap(ctx, 'The other pea left, or this network blocked peer-to-peer. Same Wi-Fi helps. There is no TURN server.', 40, 360, 310, 1, '#f4fff6');
+    wrap(ctx, 'The link dropped. The match rides a public relay when WebRTC cannot cross the networks. Tap menu and join again.', 40, 360, 310, 1, '#f4fff6');
     button(ctx, END.menu, 'MENU', 'ghost');
     return;
   }
@@ -449,17 +500,50 @@ function drawFace(ctx: CanvasRenderingContext2D, face: string, x: number, y: num
   ctx.drawImage(portrait(id, 0), x, y, w, h);
 }
 
-function drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, m: FrameModel) {
+function poseOf(u: Unit, now: number) {
+  if (!u.alive) {
+    const k = Math.min(1, u.deadT / 0.8);
+    const beat = Math.min(3, Math.floor(k * 4));
+    return { frame: 0, dx: 0, dy: beat * 3, sx: 1 - k * 0.15, sy: 1 - k * 0.55, rot: (beat - 1) * 0.18, alpha: 1 - k * 0.85 };
+  }
+  if (u.attackAnim > 0) {
+    const beat = Math.min(3, Math.floor((1 - Math.min(1, u.attackAnim / 0.4)) * 4));
+    return {
+      frame: beat === 0 ? 0 : 3,
+      dx: beat === 1 ? 4 : 0,
+      dy: beat === 0 ? 2 : beat === 2 ? -2 : 0,
+      sx: beat === 1 ? 1.08 : 1,
+      sy: beat === 1 ? 0.92 : 1,
+      rot: [-0.14, 0.22, 0.06, 0][beat],
+      alpha: 1,
+    };
+  }
   const moving = (u.x - u.px) * (u.x - u.px) + (u.y - u.py) * (u.y - u.py) > 0.25;
-  const sheetFrame = u.attackAnim > 0 ? 3 : moving ? 1 + (Math.floor(m.now * 8 + u.uid) % 2) : 0;
-  const proceduralFrame = u.attackAnim > 0 ? 4 : Math.floor(m.now * 8 + u.uid) % 4;
-  const dead = u.alive ? 0 : Math.min(1, u.deadT / 0.7);
+  if (!moving) {
+    const beat = Math.floor(now * 3 + u.uid) % 4;
+    return { frame: 0, dx: 0, dy: [0, -2, 0, 1][beat], sx: beat % 2 ? 1.04 : 0.98, sy: beat % 2 ? 0.96 : 1.03, rot: 0, alpha: 1 };
+  }
+  const beat = Math.floor(now * 10 + u.uid) % 6;
+  return {
+    frame: [1, 1, 2, 2, 1, 2][beat],
+    dx: [0, 1, 0, -1, 1, 0][beat],
+    dy: [0, -3, 0, -2, 1, -1][beat],
+    sx: 1,
+    sy: beat % 2 ? 1.06 : 0.94,
+    rot: 0,
+    alpha: 1,
+  };
+}
+
+function drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, m: FrameModel) {
+  const pose = poseOf(u, m.now);
   const hop = u.hopT > 0 ? Math.sin((1 - u.hopT / 0.32) * Math.PI) * 22 : 0;
-  const scale = u.card === 'podlings' ? 46 : u.tier === 2 ? 72 : 58;
+  const scale = u.card === 'podlings' || u.card === 'berry' ? 46 : u.tier === 2 ? 72 : 58;
   ctx.save();
-  ctx.globalAlpha = 1 - dead;
-  ctx.translate(x, y - hop);
-  ctx.scale(1 + dead * 0.4, 1 - dead * 0.5);
+  ctx.globalAlpha = pose.alpha;
+  ctx.translate(x + pose.dx, y - hop + pose.dy);
+  ctx.rotate(pose.rot);
+  ctx.scale(pose.sx, pose.sy);
   ctx.beginPath();
   ctx.ellipse(0, 2, scale * 0.42, scale * 0.15, 0, 0, Math.PI * 2);
   ctx.fillStyle = u.owner === 0 ? '#e63946' : '#3ec6ff';
@@ -469,9 +553,9 @@ function drawUnit(ctx: CanvasRenderingContext2D, u: Unit, x: number, y: number, 
   ctx.stroke();
   if (u.hitFlash > 0) ctx.filter = 'brightness(2.2)';
   const bmp = unitBitmap(u.card);
-  if (bmp) blit(ctx, bmp, sheetFrame, -scale / 2, -scale + 6, scale, scale);
+  if (bmp) blit(ctx, bmp, pose.frame, -scale / 2, -scale + 6, scale, scale);
   else {
-    const spr = unitSprite(u.card, u.owner, proceduralFrame, u.tier, u.owner === m.me);
+    const spr = unitSprite(u.card, u.owner, pose.frame >= 3 ? 4 : pose.frame, u.tier, u.owner === m.me);
     ctx.drawImage(spr, -scale / 2, -scale + 6, scale, scale);
   }
   ctx.filter = 'none';
@@ -612,6 +696,18 @@ const NICK: Record<string, string> = {
   'Pickle Guard': 'PICKLE',
   'Dizzy Pod': 'DIZZY',
   Compost: 'COMPOST',
+  'Field Mouse': 'MOUSE',
+  'Carrot Lancer': 'CARROT',
+  'Sprout Turret': 'TURRET',
+  'Berry Bunch': 'BERRY',
+  'Root Tangle': 'SNARE',
+  'Bramble Wall': 'BRIAR',
+  'Tomato Lobber': 'TOMATO',
+  'Pollen Puff': 'POLLEN',
+  'Beetle Bruiser': 'BEETLE',
+  'Sugar Glaze': 'GLAZE',
+  'Thorn Toad': 'THORN',
+  'Nest Box': 'NEST',
 };
 
 function drawRival(ctx: CanvasRenderingContext2D, m: FrameModel) {

@@ -20,9 +20,21 @@ export type CardId =
   | 'catapult'
   | 'pickle'
   | 'dizzy'
-  | 'compost';
+  | 'compost'
+  | 'mouse'
+  | 'carrot'
+  | 'turret'
+  | 'berry'
+  | 'snare'
+  | 'briar'
+  | 'tomato'
+  | 'pollen'
+  | 'beetle'
+  | 'glaze'
+  | 'thorn'
+  | 'box';
 
-export type CardRole = 'melee' | 'ranged' | 'swarm' | 'chess' | 'tank' | 'support' | 'spell';
+export type CardRole = 'melee' | 'ranged' | 'swarm' | 'chess' | 'tank' | 'support' | 'spell' | 'building';
 
 export interface CardDef {
   id: CardId;
@@ -426,6 +438,210 @@ export const CARDS: Record<CardId, CardDef> = {
     radius: 48,
     count: 1,
   },
+  mouse: {
+    id: 'mouse',
+    name: 'Field Mouse',
+    cost: 2,
+    kind: 'unit',
+    role: 'melee',
+    blurb: 'A fast little thief. Low health, high hurry, bites ankles.',
+    counter: 'Dies to one spell. Do not let it run the lane alone.',
+    quips: ['Cheese later.', 'I was never here.', 'Nibble.'],
+    hp: 240,
+    dmg: 46,
+    period: 0.7,
+    speed: 64,
+    range: 22,
+    radius: 10,
+    count: 1,
+  },
+  carrot: {
+    id: 'carrot',
+    name: 'Carrot Lancer',
+    cost: 3,
+    kind: 'unit',
+    role: 'melee',
+    blurb: 'An orange spear with legs. Pokes farther than a pea soldier.',
+    counter: 'Still melee. Archers and turrets poke back first.',
+    quips: ['Pointy end out.', 'Beta carotene.', 'En garde, sprout.'],
+    hp: 500,
+    dmg: 70,
+    period: 0.95,
+    speed: 38,
+    range: 40,
+    radius: 12,
+    count: 1,
+  },
+  turret: {
+    id: 'turret',
+    name: 'Sprout Turret',
+    cost: 3,
+    kind: 'unit',
+    role: 'building',
+    blurb: 'A planted shooter. It does not walk. It just minds the lane.',
+    counter: 'Drop it where it can see. Spells delete a building that cannot dodge.',
+    quips: ['Posted up.', 'I live here now.', 'Hold still. I will not.'],
+    hp: 480,
+    dmg: 40,
+    period: 1,
+    speed: 0,
+    range: 120,
+    radius: 14,
+    count: 1,
+  },
+  berry: {
+    id: 'berry',
+    name: 'Berry Bunch',
+    cost: 3,
+    kind: 'unit',
+    role: 'swarm',
+    blurb: 'Three blueberries who share one bad idea.',
+    counter: 'Weaker than podlings. A small spell clears the bunch.',
+    quips: ['We stain.', 'Three for one.', 'Juice.'],
+    hp: 90,
+    dmg: 24,
+    period: 0.7,
+    speed: 58,
+    range: 18,
+    radius: 8,
+    count: 3,
+  },
+  snare: {
+    id: 'snare',
+    name: 'Root Tangle',
+    cost: 3,
+    kind: 'spell',
+    role: 'spell',
+    blurb: 'Roots grab ankles. A little damage, then everyone in the circle slows down.',
+    counter: 'Not a meteor. Use it to catch a rook or a mouse, not to delete a tank.',
+    quips: ['Stay.', 'Mind the roots.', 'No running in the garden.'],
+    hp: 0,
+    dmg: 50,
+    period: 0.65,
+    speed: 0,
+    range: 58,
+    radius: 58,
+    count: 1,
+  },
+  briar: {
+    id: 'briar',
+    name: 'Bramble Wall',
+    cost: 4,
+    kind: 'unit',
+    role: 'building',
+    blurb: 'A hedge that hits back. It never moves, and it takes a long time to chew.',
+    counter: 'Walk around it or drop a spell on the roots. It cannot chase.',
+    quips: ['No stepping.', 'I am the fence now.', 'Prickly.'],
+    hp: 1500,
+    dmg: 20,
+    period: 1.1,
+    speed: 0,
+    range: 28,
+    radius: 16,
+    count: 1,
+  },
+  tomato: {
+    id: 'tomato',
+    name: 'Tomato Lobber',
+    cost: 4,
+    kind: 'unit',
+    role: 'ranged',
+    blurb: 'Lobs ripe tomatoes in an arc. Softer than a cabbage, meaner than a pea.',
+    counter: 'Slow shots. Hop on it or step out of the splash.',
+    quips: ['Catch.', 'This one is ripe.', 'Sorry about the shirt.'],
+    hp: 380,
+    dmg: 55,
+    period: 1.3,
+    speed: 26,
+    range: 130,
+    radius: 13,
+    count: 1,
+  },
+  pollen: {
+    id: 'pollen',
+    name: 'Pollen Puff',
+    cost: 3,
+    kind: 'spell',
+    role: 'spell',
+    blurb: 'A yellow cloud. Friends hurry. Enemies sneeze and slow down.',
+    counter: 'Almost no damage. It is a tempo spell, not a delete button.',
+    quips: ['Bless you.', 'Seasonal.', 'The bees filed a complaint.'],
+    hp: 0,
+    dmg: 15,
+    period: 0.5,
+    speed: 0,
+    range: 66,
+    radius: 66,
+    count: 1,
+  },
+  beetle: {
+    id: 'beetle',
+    name: 'Beetle Bruiser',
+    cost: 5,
+    kind: 'unit',
+    role: 'tank',
+    blurb: 'A shelled critter. Less health than a pickle, harder to ignore.',
+    counter: 'Swarm the shell. It is slow and the back is busy.',
+    quips: ['Shell yeah.', 'I brought armor.', 'Crunch.'],
+    hp: 860,
+    dmg: 60,
+    period: 1.05,
+    speed: 28,
+    range: 30,
+    radius: 15,
+    count: 1,
+  },
+  glaze: {
+    id: 'glaze',
+    name: 'Sugar Glaze',
+    cost: 2,
+    kind: 'spell',
+    role: 'spell',
+    blurb: 'A sweet splash that mends friends in a small circle. It does not hurt anyone.',
+    counter: 'Zero damage. Cast it on a clump, not on an empty lawn.',
+    quips: ['Hold still.', 'Sticky love.', 'Dessert first.'],
+    hp: 0,
+    dmg: 0,
+    period: 0.4,
+    speed: 0,
+    range: 52,
+    radius: 52,
+    count: 1,
+  },
+  thorn: {
+    id: 'thorn',
+    name: 'Thorn Toad',
+    cost: 4,
+    kind: 'unit',
+    role: 'support',
+    blurb: 'Waddles along and pricks every enemy nearby. An enchant with legs.',
+    counter: 'The aura is small. Kill the toad and the thorns stop.',
+    quips: ['Ribbit, rude.', 'Do not pet.', 'Everything itches.'],
+    hp: 500,
+    dmg: 30,
+    period: 1.1,
+    speed: 32,
+    range: 26,
+    radius: 13,
+    count: 1,
+  },
+  box: {
+    id: 'box',
+    name: 'Nest Box',
+    cost: 4,
+    kind: 'unit',
+    role: 'building',
+    blurb: 'A little house that pats nearby friends back to health. It does not chase.',
+    counter: 'Spell the box. The mend stops when the nest falls.',
+    quips: ['Come in.', 'Rent is one berry.', 'I have bandages.'],
+    hp: 640,
+    dmg: 12,
+    period: 1.2,
+    speed: 0,
+    range: 24,
+    radius: 14,
+    count: 1,
+  },
 };
 
 export const CARD_LIST: CardId[] = [
@@ -451,19 +667,28 @@ export const CARD_LIST: CardId[] = [
   'pickle',
   'dizzy',
   'compost',
+  'mouse',
+  'carrot',
+  'turret',
+  'berry',
+  'snare',
+  'briar',
+  'tomato',
+  'pollen',
+  'beetle',
+  'glaze',
+  'thorn',
+  'box',
 ];
 
+/** Cards a new garden may put in a deck before any matches. */
+export const STARTER_IDS: CardId[] = ['soldier', 'archer', 'knight', 'meteor', 'pawn', 'butter', 'mouse', 'carrot'];
+
+/** Eight cards a brand-new garden can play. The second soldier is there so a hand-merge works. */
+export const STARTER_DECK: CardId[] = ['soldier', 'soldier', 'archer', 'knight', 'meteor', 'pawn', 'butter', 'mouse'];
+
 /** Showcase deck: duplicate soldier so a hand-merge is possible on game one. */
-export const DEFAULT_DECK: CardId[] = [
-  'soldier',
-  'soldier',
-  'archer',
-  'knight',
-  'rook',
-  'stretch',
-  'clerk',
-  'meteor',
-];
+export const DEFAULT_DECK: CardId[] = STARTER_DECK;
 
 export const PRESETS: { name: string; deck: CardId[] }[] = [
   { name: 'Garden Raid', deck: DEFAULT_DECK },
@@ -507,6 +732,31 @@ export function statFor(id: CardId, tier: 1 | 2): ResolvedStats {
     period: c.period * (t ? TIER2.period : 1),
     count: c.count,
   };
+}
+
+export function cardFacts(id: CardId): { type: string; targets: string; duration: string } {
+  const c = CARDS[id];
+  const type =
+    c.kind === 'spell' ? 'Spell' : c.role === 'building' ? 'Building' : c.role === 'support' ? 'Enchant' : 'Character';
+  const targets =
+    c.kind === 'spell'
+      ? id === 'glaze'
+        ? 'Friends in the circle'
+        : id === 'pollen'
+          ? 'Friends get haste, enemies slow'
+          : 'Enemies in the circle, and towers'
+      : c.role === 'building'
+        ? 'Whatever walks into range'
+        : c.role === 'ranged' || id === 'queen'
+          ? 'The farthest foe it can see'
+          : 'The nearest foe, then a tower';
+  const duration =
+    c.kind === 'spell'
+      ? `Lands in ${c.period.toFixed(2)}s`
+      : c.speed <= 0
+        ? 'Stays where you drop it'
+        : `Hits every ${c.period.toFixed(2)}s`;
+  return { type, targets, duration };
 }
 
 export function averageCost(deck: CardId[]): number {

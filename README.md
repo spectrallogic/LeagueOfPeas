@@ -33,6 +33,10 @@ That address goes live after this branch is merged to `main` and GitHub Pages (s
 
 Towers have archers that shoot by themselves. The king tower wakes up when a side tower falls, when it is hit, or when a pea gets close.
 
+## Progress
+
+A match pays 15 XP, a win adds 25, and each tower you take adds 5. Every 40 XP unlocks two cards. The eight starters are always available. Progress is stored in the browser and copied into IndexedDB, so one of the two can restore the other. **Export** on the deck screen copies a `PEA1-` code. **Import** pastes it back after a cleared browser. There is no account server.
+
 ## Sprites
 
 Painted strips live in `public/sprites/` and are listed in `manifest.json` (`file`, `frame_w`, `frame_h`, `frames`). Unit strips are idle, walk, walk, attack. Spell strips are fall, pre-impact, impact, linger. Card portraits are the hand, the next card, and the deck. High-DPR phones load the `@2x` files. Team 0 is red and team 1 is blue: the peas themselves are one color, and a ring under their feet shows the side. The princess tower art already includes its archer, so that strip is not drawn again. A missing file keeps the drawn sprite. The page preloads the pack and shows a bar before the title.

@@ -1,4 +1,4 @@
-import type { CardId } from './cards';
+import { CARDS, type CardId } from './cards';
 
 export const ARENA_W = 368;
 export const ARENA_H = 600;
@@ -69,7 +69,7 @@ export function nearOwnTower(owner: PlayerId, x: number, y: number, rad = 44): b
 }
 
 export function isLegalDrop(owner: PlayerId, card: CardId, x: number, y: number): boolean {
-  if (card === 'meteor') return inArena(x, y, 14);
+  if (CARDS[card].kind === 'spell') return inArena(x, y, 14);
   return inArena(x, y, 18) && ownHalf(owner, y) && !nearOwnTower(owner, x, y, 46);
 }
 
