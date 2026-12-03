@@ -59,7 +59,7 @@ Production build:
 VITE_BASE=/LeagueOfPeas/ npm run build
 ```
 
-`.github/workflows/pages.yml` builds that and deploys with GitHub Actions. In the repo settings, Pages must use **GitHub Actions** as the source. The workflow cannot run until it is on `main`.
+`.github/workflows/pages.yml` builds that and deploys with GitHub Actions. The first run turns Pages on (`enablement: true`) and publishes to the URL above. If that step is refused, open **Settings → Pages** and set **Source** to **GitHub Actions**, then re-run the workflow.
 
 ## Multiplayer limits
 
