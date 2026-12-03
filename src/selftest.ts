@@ -1,7 +1,8 @@
 import './ai';
-import { CARD_LIST, DEFAULT_DECK } from './cards';
+import { CARD_LIST, DEFAULT_DECK, STARTER_DECK } from './cards';
 import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode } from './room';
 import { parseManifest, parsePack, selectAssets } from './sheets';
+import { exportCode, importCode, isUnlocked, levelFor, unlockedCards } from './save';
 import { DT, Sim } from './sim';
 import { Session, type NetMsg } from './session';
 
@@ -84,8 +85,8 @@ function testKnightAndRook() {
   assert(knight2 && knight2.y < y0 - 20, `knight advanced ${y0} -> ${knight2?.y}`);
 
   s.elixir[0] = 10;
-  const r = s.handIndex(0, 'rook');
-  assert(r >= 0, 'rook in hand');
+  s.hands[0][0] = { card: 'rook', tier: 1, uid: s.alloc() };
+  const r = 0;
   s.step([{ owner: 0, cmd: { type: 'deploy', hand: r, x: 69, y: 430 } }]);
   const rook = s.units.find((u) => u.alive && u.card === 'rook');
   assert(rook?.charging, 'rook charges');
@@ -192,7 +193,24 @@ function testSheets() {
     sheets: { jester: { file: 'jester.png', frameW: 32, frameH: 32, frames: 4 } },
   });
   assert(wrapped.jester?.frameW === 32, 'wrapped manifest');
-  assert(CARD_LIST.length === 22, 'card count');
+  assert(CARD_LIST.length === 34, 'card count');
+  assert(unlockedCards(520).length === CARD_LIST.length, 'level 13 unlocks the full garden');
+  assert(STARTER_DECK.length === 8, 'starter deck');
+  const code = exportCode({ v: 1, xp: 80, wins: 2, plays: 3 });
+  const back = importCode(code);
+  assert(back?.xp === 80 && back.wins === 2, 'save code roundtrip');
+  assert(importCode(code.slice(0, -1) + '0') === null, 'bad checksum rejected');
+  assert(levelFor(0) === 0 && isUnlocked(0, 'soldier') && !isUnlocked(0, 'queen'), 'starters only at level 0');
+  assert(unlockedCards(80).includes('turret'), 'level 2 unlocks the turret');
+  const planted = fresh();
+  planted.elixir[0] = 10;
+  planted.hands[0][0] = { card: 'turret', tier: 1, uid: planted.alloc() };
+  planted.step([{ owner: 0, cmd: { type: 'deploy', hand: 0, x: 180, y: 420 } }]);
+  const turret = planted.units.find((u) => u.card === 'turret');
+  assert(turret, 'turret deployed');
+  const spot = turret ? { x: turret.x, y: turret.y } : { x: 0, y: 0 };
+  for (let i = 0; i < 30; i++) planted.step([]);
+  assert(turret && turret.x === spot.x && turret.y === spot.y, 'building does not walk');
   assert(new Set(CARD_LIST).size === CARD_LIST.length, 'card ids are unique');
   const pack = parsePack({
     assets: [

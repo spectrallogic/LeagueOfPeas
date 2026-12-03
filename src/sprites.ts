@@ -174,6 +174,19 @@ function paint(p: Pen, card: CardId, team: string, step: number, attack: boolean
       return paintDizzy(p, team, step, attack);
     case 'compost':
       return paintCompost(p, step);
+    case 'mouse':
+    case 'carrot':
+    case 'turret':
+    case 'berry':
+    case 'snare':
+    case 'briar':
+    case 'tomato':
+    case 'pollen':
+    case 'beetle':
+    case 'glaze':
+    case 'thorn':
+    case 'box':
+      return paintExtra(p, card, team, step, dir);
     case 'soldier':
     case 'archer':
     case 'bishop':
@@ -423,6 +436,126 @@ function paintDizzy(p: Pen, team: string, step: number, attack: boolean) {
   p.rect(-12, -8, 4, 2, P3);
   p.rect(8, -2, 4, 2, P3);
   if (attack) p.rect(-3, 0, 6, 2, INK);
+}
+
+function paintExtra(
+  p: Pen,
+  card: 'mouse' | 'carrot' | 'turret' | 'berry' | 'snare' | 'briar' | 'tomato' | 'pollen' | 'beetle' | 'glaze' | 'thorn' | 'box',
+  team: string,
+  step: number,
+  dir: number,
+) {
+  const bob = step % 2;
+  if (card === 'mouse') {
+    legs(p, step, 2);
+    p.blob(0, -4 + bob, 4, '#6b625c');
+    p.blob(-1, -5 + bob, 3, '#d9d3cf');
+    p.rect(-6, -8 + bob, 3, 3, '#6b625c');
+    p.rect(3, -8 + bob, 3, 3, '#6b625c');
+    p.dot(-2, -5 + bob, INK);
+    p.dot(1, -5 + bob, INK);
+    p.rect(dir === -1 ? -8 : 4, -2, 4, 1, '#c4b8b0');
+    return;
+  }
+  if (card === 'carrot') {
+    legs(p, step, 3);
+    p.rect(-3, -14 + bob, 6, 16, '#e85d04');
+    p.rect(-2, -12 + bob, 2, 10, '#ffb703');
+    p.rect(-4, -16 + bob, 8, 3, '#2d6a4f');
+    p.rect(-1, -4, 2, 8, team);
+    p.dot(-2, -8, INK);
+    p.dot(1, -8, CREAM);
+    return;
+  }
+  if (card === 'turret') {
+    p.rect(-8, -2, 16, 10, WOOD);
+    p.rect(-7, -8, 14, 7, '#6b3e26');
+    p.rect(dir === -1 ? -12 : 4, -7 + bob, 8, 3, STEEL);
+    p.rect(-3, -12, 6, 4, P1);
+    p.dot(-1, -10, INK);
+    p.dot(1, -10, INK);
+    p.rect(-8, 6, 16, 2, team);
+    return;
+  }
+  if (card === 'berry') {
+    p.blob(-4, -2 + bob, 4, '#1d4e89');
+    p.blob(3, -1 + bob, 4, '#3d5a80');
+    p.blob(0, -6 + bob, 4, '#48cae4');
+    p.dot(-5, -3, CREAM);
+    p.dot(2, -2, CREAM);
+    p.rect(-2, -9, 4, 2, P2);
+    return;
+  }
+  if (card === 'snare') {
+    p.blob(0, 0, 8, '#6b4a2e');
+    p.blob(0, -1, 5, '#8d6a45');
+    p.rect(-8, -2 + bob, 5, 2, '#4a3728');
+    p.rect(3, 1 + bob, 6, 2, '#4a3728');
+    p.rect(-2, -7, 2, 5, '#2d6a4f');
+    return;
+  }
+  if (card === 'briar') {
+    p.rect(-10, -2, 20, 10, '#1b4332');
+    p.rect(-8, -8 + bob, 4, 8, '#2d6a4f');
+    p.rect(-1, -10 + bob, 4, 10, '#40916c');
+    p.rect(5, -7 + bob, 4, 8, '#1b4332');
+    p.dot(-6, -8, RED);
+    p.dot(2, -10, RED);
+    p.dot(7, -6, RED);
+    p.rect(-10, 6, 20, 2, team);
+    return;
+  }
+  if (card === 'tomato') {
+    legs(p, step, 3);
+    p.blob(0, -4 + bob, 6, '#d00000');
+    p.blob(-1, -5 + bob, 4, '#e85d04');
+    p.rect(-2, -10 + bob, 4, 3, '#2d6a4f');
+    eyes(p, -4 + bob, false);
+    p.rect(dir === -1 ? -8 : 4, -2, 4, 3, RED);
+    return;
+  }
+  if (card === 'pollen') {
+    p.blob(0, -2, 7, '#ffe66d');
+    p.blob(-4, 1 + bob, 3, '#fff3bf');
+    p.blob(4, -4 + bob, 3, '#ffd60a');
+    p.dot(-2, -3, '#f4e1b5');
+    p.dot(2, -1, CREAM);
+    return;
+  }
+  if (card === 'beetle') {
+    legs(p, step, 4);
+    p.blob(0, -3 + bob, 7, '#3d2b1f');
+    p.blob(-1, -4 + bob, 5, '#6b4a2e');
+    p.rect(-6, -2, 12, 2, team);
+    p.dot(-3, -4, CREAM);
+    p.dot(2, -4, CREAM);
+    p.rect(-2, -10, 4, 3, INK);
+    return;
+  }
+  if (card === 'glaze') {
+    p.rect(-7, -4 + bob, 14, 8, '#ff8fab');
+    p.rect(-6, -6 + bob, 8, 3, '#ffc2d4');
+    p.dot(-2, -2, CREAM);
+    p.dot(3, 0, '#fff3bf');
+    return;
+  }
+  if (card === 'thorn') {
+    legs(p, step, 3);
+    p.blob(0, -3 + bob, 6, '#2d6a4f');
+    p.blob(-1, -4 + bob, 4, '#52b788');
+    p.rect(-8, -4, 3, 3, '#95d5b2');
+    p.rect(5, -6, 3, 3, '#95d5b2');
+    p.rect(-2, -10, 3, 3, '#95d5b2');
+    eyes(p, -3 + bob, false);
+    p.rect(-4, 1, 8, 2, team);
+    return;
+  }
+  p.rect(-8, -4, 16, 12, '#c4a574');
+  p.rect(-6, -8 + bob, 8, 5, WOOD);
+  p.rect(-2, -2, 4, 4, P2);
+  p.dot(-1, -1, INK);
+  p.rect(2, 0, 4, 3, '#ffc857');
+  p.rect(-8, 6, 16, 2, team);
 }
 
 function paintCompost(p: Pen, step: number) {
