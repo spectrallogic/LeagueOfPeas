@@ -10,7 +10,7 @@ That address goes live after this branch is merged to `main` and GitHub Pages (s
 
 1. Open the site in Chrome on an Android phone. Portrait works best. The first tap turns the sound on.
 2. **Battle CPU** for a match against the AI. **Deck** swaps peas (tap a card to cycle 0, 1, or 2 copies; you need exactly 8).
-3. **Create Match** shows a room code, a QR code, and a share link. The other phone scans the code, opens the link, or types the five characters (the dash is optional). Leave the host phone on that screen.
+3. **Find Match** pairs you with someone else who is searching. **Create Match** shows a room code for a friend. The other phone scans the code, opens the link, or types the five characters (the dash is optional). Leave the host phone on that screen.
 4. Drag a card onto your half of the garden. Elixir refills a bit quicker than a picnic. A hand of four cycles. Drop a card near an identical pea and it merges for half the elixir. The deck has 22 peas. Pick a face on the title screen. The rival in the corner will comment, and gets louder music in the last minute.
 5. Drop a unit card onto an identical friendly pea, or stack two copies in hand, to merge a stronger tier-2 pea.
 6. Destroy more towers than the other garden, or the king. Regulation is three minutes. A tie goes to sudden-death overtime with faster elixir.

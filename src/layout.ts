@@ -11,11 +11,12 @@ export const VH = 844;
 export const ARENA = { x: 11, y: 40, w: 368, h: 600 };
 
 export const TITLE = {
-  battle: { x: 48, y: 528, w: 294, h: 50 },
-  host: { x: 48, y: 586, w: 294, h: 46 },
-  join: { x: 48, y: 640, w: 294, h: 44 },
-  deck: { x: 48, y: 694, w: 140, h: 44 },
-  help: { x: 202, y: 694, w: 140, h: 44 },
+  battle: { x: 48, y: 508, w: 294, h: 42 },
+  find: { x: 48, y: 556, w: 294, h: 42 },
+  host: { x: 48, y: 604, w: 294, h: 40 },
+  join: { x: 48, y: 650, w: 294, h: 38 },
+  deck: { x: 48, y: 696, w: 140, h: 40 },
+  help: { x: 202, y: 696, w: 140, h: 40 },
   mute: { x: 338, y: 12, w: 40, h: 36 },
 };
 

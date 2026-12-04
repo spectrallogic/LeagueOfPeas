@@ -710,6 +710,76 @@ export function playCost(id: CardId, merging: boolean): number {
   return merging ? Math.max(1, Math.ceil(cost * 0.5)) : cost;
 }
 
+/** A card is playable only when the elixir covers its real cost, not the merge discount. */
+export function canAfford(elixir: number, cost: number): boolean {
+  return elixir + 0.001 >= cost;
+}
+
+export interface TowerGift {
+  blurb: string;
+  seconds: number;
+  dmg: number;
+  slow: number;
+  splash: number;
+  heal: number;
+  stun: number;
+  haste: number;
+  period: number;
+}
+
+/** What the card does when dropped on your own tower. Troops garrison, spells enchant. */
+export function towerGift(id: CardId): TowerGift {
+  const spell = CARDS[id].kind === 'spell';
+  const base: TowerGift = {
+    blurb: '',
+    seconds: spell ? 12 : 16,
+    dmg: 0,
+    slow: 0,
+    splash: 0,
+    heal: 0,
+    stun: 0,
+    haste: 0,
+    period: 1,
+  };
+  const gifts: Record<CardId, Partial<TowerGift> & { blurb: string }> = {
+    soldier: { blurb: 'Garrisons a spear volley. Tower shots hit harder for 16s.', dmg: 18 },
+    archer: { blurb: 'An archer on the parapet. The tower shoots faster for 16s.', dmg: 8, period: 0.72 },
+    podlings: { blurb: 'Podlings man the wall. Shots splash for 16s.', dmg: 6, splash: 18 },
+    knight: { blurb: 'A knight on the roof. Shots hit much harder for 16s.', dmg: 28 },
+    rook: { blurb: 'A rook in the gate. Shots hit hard and shove for 16s.', dmg: 22, stun: 0.25 },
+    bishop: { blurb: 'A bishop in the window. Steady extra damage for 16s.', dmg: 14 },
+    stretch: { blurb: 'Stretchbeard on the wall. Shots stun briefly for 16s.', dmg: 8, stun: 0.45 },
+    triblade: { blurb: 'Three blades on the tower. It shoots faster for 16s.', dmg: 10, period: 0.7 },
+    clerk: { blurb: 'The clerk takes the tower mic. Shots stun for 16s.', dmg: 6, stun: 0.8 },
+    meteor: { blurb: 'Enchants the tower with fart meteors. Shots splash for 12s.', dmg: 12, splash: 28 },
+    tank: { blurb: 'A royal pod on the gate. Heavy shots for 16s.', dmg: 20 },
+    pawn: { blurb: 'A pawn on the battlement. A modest damage bump for 16s.', dmg: 8 },
+    queen: { blurb: 'The queen takes the tower. Strong shots for 16s.', dmg: 26 },
+    kinglet: { blurb: 'The kinglet blesses the tower. Shots mend a friend for 16s.', dmg: 4, heal: 20 },
+    butter: { blurb: 'Butter on the arrows. Hits slow the target for 12s.', slow: 1.6 },
+    jester: { blurb: 'A jester on the roof. Shots splash for 16s.', dmg: 8, splash: 16 },
+    fence: { blurb: 'Extra pickets. The tower takes less damage and shots hit a bit harder for 16s.', dmg: 6 },
+    whistle: { blurb: 'A whistle on the wall. Shots haste nearby friends for 16s.', haste: 1.4 },
+    catapult: { blurb: 'A cabbage on the tower. Shots splash wide for 16s.', dmg: 10, splash: 34 },
+    pickle: { blurb: 'Pickle brine on the arrows. Hits slow for 16s.', dmg: 6, slow: 1.2 },
+    dizzy: { blurb: 'A dizzy pod up top. Shots splash for 16s.', dmg: 8, splash: 20 },
+    compost: { blurb: 'Compost on the stones. Small extra damage for 12s.', dmg: 8 },
+    mouse: { blurb: 'A mouse in the arrow slit. The tower shoots faster for 16s.', dmg: 6, period: 0.75 },
+    carrot: { blurb: 'A carrot lance on the wall. Harder shots for 16s.', dmg: 16 },
+    turret: { blurb: 'A second turret on the roof. Faster, harder shots for 16s.', dmg: 14, period: 0.8 },
+    berry: { blurb: 'Berries in the bucket. Shots splash for 16s.', dmg: 6, splash: 22 },
+    snare: { blurb: 'Roots on the arrows. Hits slow hard for 12s.', slow: 2.2 },
+    briar: { blurb: 'Briars on the stone. The tower is tougher and shots prick for 16s.', dmg: 8 },
+    tomato: { blurb: 'Tomatoes on the tower. Shots splash for 16s.', dmg: 8, splash: 26 },
+    pollen: { blurb: 'Pollen on the wind. Shots haste friends for 12s.', haste: 1.2 },
+    beetle: { blurb: 'A beetle on the gate. Heavy shots for 16s.', dmg: 18 },
+    glaze: { blurb: 'Sugar on the stones. Shots mend a friend for 12s.', heal: 25 },
+    thorn: { blurb: 'Thorns on the parapet. Shots prick and slow for 16s.', dmg: 8, slow: 0.6 },
+    box: { blurb: 'A nest on the tower. Shots mend a friend for 16s.', heal: 18 },
+  };
+  return { ...base, ...gifts[id] };
+}
+
 export interface ResolvedStats {
   hp: number;
   dmg: number;
@@ -734,7 +804,7 @@ export function statFor(id: CardId, tier: 1 | 2): ResolvedStats {
   };
 }
 
-export function cardFacts(id: CardId): { type: string; targets: string; duration: string } {
+export function cardFacts(id: CardId): { type: string; targets: string; duration: string; tower: string } {
   const c = CARDS[id];
   const type =
     c.kind === 'spell' ? 'Spell' : c.role === 'building' ? 'Building' : c.role === 'support' ? 'Enchant' : 'Character';
@@ -756,7 +826,7 @@ export function cardFacts(id: CardId): { type: string; targets: string; duration
       : c.speed <= 0
         ? 'Stays where you drop it'
         : `Hits every ${c.period.toFixed(2)}s`;
-  return { type, targets, duration };
+  return { type, targets, duration, tower: towerGift(id).blurb };
 }
 
 export function averageCost(deck: CardId[]): number {

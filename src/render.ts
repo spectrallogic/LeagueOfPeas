@@ -1,4 +1,4 @@
-import { CARDS, CARD_LIST, PRESETS, averageCost, cardFacts, playCost, type CardId } from './cards';
+import { CARDS, CARD_LIST, PRESETS, averageCost, canAfford, cardFacts, playCost, towerGift, type CardId } from './cards';
 import { XP_PER_LEVEL, isUnlocked, levelNeeded } from './save';
 import { drawText } from './font';
 import {
@@ -89,6 +89,7 @@ export interface FrameModel {
   level: number;
   xp: number;
   cardSheet: boolean;
+  spendable: number;
 }
 
 export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -133,7 +134,8 @@ function drawTitle(ctx: CanvasRenderingContext2D, m: FrameModel) {
     drawFace(ctx, face, r.x + 8, r.y - 8, 44, 44);
   });
   button(ctx, TITLE.battle, 'BATTLE CPU', 'go');
-  button(ctx, TITLE.host, 'CREATE MATCH', 'alt');
+  button(ctx, TITLE.find, 'FIND MATCH', 'alt');
+  button(ctx, TITLE.host, 'CREATE MATCH', 'ghost');
   button(ctx, TITLE.join, 'JOIN WITH CODE', 'ghost');
   button(ctx, TITLE.deck, 'DECK', 'ghost', 2);
   button(ctx, TITLE.help, 'HOW TO', 'ghost', 2);
@@ -227,7 +229,8 @@ function drawCardSheet(ctx: CanvasRenderingContext2D, m: FrameModel) {
   drawText(ctx, `SPD ${card.speed}  RNG ${card.range}`, 28, 412, 1, '#f4fff6');
   drawText(ctx, facts.duration.toUpperCase(), 28, 428, 1, '#d8ffe6');
   wrap(ctx, facts.targets, 28, 446, 330, 1, '#b7e4c7');
-  wrap(ctx, card.blurb, 28, 468, 330, 1, '#f4fff6');
+  wrap(ctx, card.blurb, 28, 456, 330, 1, '#f4fff6');
+  wrap(ctx, `TOWER: ${facts.tower}`, 28, 478, 330, 1, '#ffc857');
   if (!open) drawText(ctx, `UNLOCKS AT LEVEL ${levelNeeded(id)}`, 195, 492, 1, '#ff5d73', 'center');
   else {
     button(ctx, SHEET_ADD, 'ADD COPY', 'go', 1);
@@ -320,7 +323,8 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     const p = toScreen(t.x, t.y, m.me);
     draws.push({
       y: p.y,
-      fn: () => drawTower(ctx, p.x, p.y, t.kind, t.owner, t.alive, t.awake, t.hitFlash, t.hp / t.maxHp, m.now),
+      fn: () =>
+        drawTower(ctx, p.x, p.y, t.kind, t.owner, t.alive, t.awake, t.hitFlash, t.hp / t.maxHp, m.now, t.garrison, t.enchant, t.garrisonLeft),
     });
   }
   for (const u of sim.units) {
@@ -402,15 +406,20 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
   sim.hands[m.me].forEach((card, i) => {
     const r = handSlot(i);
     const playable = sim.phase === 'reg' || sim.phase === 'ot';
-    const afford = sim.elixir[m.me] >= playCost(card.card, true);
-    panel(ctx, r, afford && playable ? '#1b3024' : '#121a14', card.tier === 2 ? '#ffc857' : '#3d6b4f');
+    const cost = playCost(card.card, false);
+    const afford = canAfford(m.spendable, cost);
+    const twin =
+      card.tier === 1 &&
+      sim.units.some((u) => u.alive && u.owner === m.me && u.card === card.card && u.tier === 1);
+    const mergeReady = !afford && twin && canAfford(m.spendable, playCost(card.card, true));
+    panel(ctx, r, afford && playable ? '#1b3024' : '#121a14', mergeReady ? '#e9c46a' : card.tier === 2 ? '#ffc857' : '#3d6b4f');
     drawCardArt(ctx, card.card, r.x + 12, r.y + 18, 52, 52);
     ctx.fillStyle = '#5a189a';
     ctx.fillRect(r.x + 4, r.y + 4, 16, 16);
     drawText(ctx, String(CARDS[card.card].cost), r.x + 7, r.y + 6, 1, '#f4fff6', 'left', false);
     drawText(ctx, short(CARDS[card.card].name), r.x + r.w / 2, r.y + r.h - 16, 1, '#d8ffe6', 'center', false);
   });
-  elixirBar(ctx, MATCH.elixir, sim.elixir[m.me]);
+  elixirBar(ctx, MATCH.elixir, m.spendable);
   if (m.inspect) {
     panel(ctx, { x: 16, y: 600, w: 358, h: 36 }, '#1b3024', '#ffc857');
     drawText(ctx, m.inspect, VW / 2, 610, 1, '#f4fff6', 'center', false);
@@ -593,6 +602,9 @@ function drawTower(
   flash: number,
   hp: number,
   now: number,
+  garrison: CardId | '' = '',
+  enchant: CardId | '' = '',
+  garrisonLeft = 0,
 ) {
   const bmp = towerBitmap(kind, owner);
   const w = kind === 'king' ? 72 : 68;
@@ -621,8 +633,19 @@ function drawTower(
   }
   ctx.filter = 'none';
   ctx.restore();
+  if (alive && garrison && garrisonLeft > 0) {
+    drawActor(ctx, garrison, owner, 0, x - 14, y - h - 8, 28, 28);
+  }
+  if (alive && enchant) {
+    const tint = towerGift(enchant);
+    ctx.strokeStyle = tint.slow ? '#ffd60a' : tint.splash ? '#c77dff' : tint.heal ? '#ff8fab' : '#b6f04a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y - h * 0.45, kind === 'king' ? 28 : 24, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   if (!alive) return;
-  if (alive && !awake && kind === 'king') drawText(ctx, 'Z', x + w / 2 - 8, y - h + 8, 1, '#f4fff6');
+  if (alive && !awake && kind === 'king' && !garrison) drawText(ctx, 'Z', x + w / 2 - 8, y - h + 8, 1, '#f4fff6');
   ctx.fillStyle = '#07140c';
   ctx.fillRect(x - w / 2, y + 4, w, 5);
   ctx.fillStyle = owner === 0 ? '#e63946' : '#3ec6ff';

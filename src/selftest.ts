@@ -1,7 +1,8 @@
 import './ai';
-import { CARD_LIST, DEFAULT_DECK, STARTER_DECK } from './cards';
+import { CARD_LIST, DEFAULT_DECK, STARTER_DECK, canAfford } from './cards';
 import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode } from './room';
 import { parseManifest, parsePack, selectAssets } from './sheets';
+import { decideOffer, pairRoom, pickOffer } from './lobby';
 import { exportCode, importCode, isUnlocked, levelFor, unlockedCards } from './save';
 import { DT, Sim } from './sim';
 import { Session, type NetMsg } from './session';
@@ -211,6 +212,36 @@ function testSheets() {
   const spot = turret ? { x: turret.x, y: turret.y } : { x: 0, y: 0 };
   for (let i = 0; i < 30; i++) planted.step([]);
   assert(turret && turret.x === spot.x && turret.y === spot.y, 'building does not walk');
+  assert(!canAfford(2, 4) && canAfford(4, 4) && !canAfford(3.5, 4), 'full elixir, not the merge discount');
+  const south = fresh(0);
+  south.elixir[0] = 10;
+  south.hands[0][0] = { card: 'soldier', tier: 1, uid: south.alloc() };
+  south.step([{ owner: 0, cmd: { type: 'deploy', hand: 0, x: 184, y: 450 } }]);
+  const walker = south.units.find((u) => u.owner === 0 && u.card === 'soldier');
+  assert(walker, 'walker deployed');
+  for (let i = 0; i < 280 && walker && walker.y > 300; i++) south.step([]);
+  if (walker && walker.y < 282) {
+    const near = Math.min(Math.abs(walker.x - 69), Math.abs(walker.x - 299));
+    assert(near < 40, `crossed off a bridge at x ${walker.x}`);
+  } else if (walker) {
+    assert(Math.abs(walker.x - 184) > 20, 'walker heads for a bridge');
+  }
+  const gift = fresh(0);
+  gift.elixir[0] = 10;
+  gift.hands[0][0] = { card: 'butter', tier: 1, uid: gift.alloc() };
+  const home = gift.towers.find((t) => t.owner === 0 && t.kind === 'princess');
+  assert(home, 'home tower');
+  gift.step([{ owner: 0, cmd: { type: 'deploy', hand: 0, x: home!.x, y: home!.y } }]);
+  assert(home!.enchant === 'butter' && home!.enchantLeft > 0, 'butter enchants the tower');
+  assert(gift.elixir[0] < 10, 'empower spends elixir');
+  const qa = 'qaaa';
+  const qb = 'qbbb';
+  const qc = 'qccc';
+  const offer = decideOffer(qa, [qb, qc]);
+  assert(offer?.to === qb && offer.room === pairRoom(qa, qb), 'lowest searcher offers the next id');
+  assert(decideOffer(qb, [qa, qc]) === null, 'a higher id waits for an offer');
+  assert(pickOffer(qb, [{ from: qc, room: 'lopxxxxx' }, { from: qa, room: pairRoom(qa, qb) }])?.from === qa, 'accept the lowest offer');
+  assert(pairRoom(qa, qb) === pairRoom(qb, qa), 'pair room ignores order');
   assert(new Set(CARD_LIST).size === CARD_LIST.length, 'card ids are unique');
   const pack = parsePack({
     assets: [

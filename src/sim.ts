@@ -1,4 +1,4 @@
-import { CARDS, MERGE_RADIUS, playCost, statFor, type CardId } from './cards';
+import { CARDS, MERGE_RADIUS, playCost, statFor, towerGift, type CardId } from './cards';
 import {
   ARENA_H,
   ARENA_W,
@@ -96,6 +96,10 @@ export interface Tower {
   awake: boolean;
   alive: boolean;
   hitFlash: number;
+  garrison: CardId | '';
+  garrisonLeft: number;
+  enchant: CardId | '';
+  enchantLeft: number;
 }
 
 export interface Proj {
@@ -117,6 +121,10 @@ export interface Proj {
   gravity: number;
   splash: number;
   alive: boolean;
+  slow: number;
+  stun: number;
+  heal: number;
+  haste: number;
 }
 
 export interface Spell {
@@ -225,6 +233,10 @@ export class Sim {
         awake: !king,
         alive: true,
         hitFlash: 0,
+        garrison: '',
+        garrisonLeft: 0,
+        enchant: '',
+        enchantLeft: 0,
       };
     });
   }
@@ -322,6 +334,11 @@ export class Sim {
     if (!inst) return;
     const def = CARDS[inst.card];
     const spell = spellOf(inst.card);
+    const home = this.ownTowerAt(owner, cmd.x, cmd.y);
+    if (home) {
+      this.empower(owner, inst, cmd.hand, home);
+      return;
+    }
     const merge = spell ? null : this.findMerge(owner, inst, cmd.x, cmd.y);
     const cost = playCost(inst.card, !!merge);
     if (this.elixir[owner] < cost) return;
@@ -446,6 +463,42 @@ export class Sim {
     b.tier = 2;
     hand[from] = queue.shift()!;
     this.events.push({ t: 'merge', x: 0, y: 0 });
+  }
+
+  private ownTowerAt(owner: PlayerId, x: number, y: number): Tower | null {
+    let best: Tower | null = null;
+    let bestD = 38 * 38;
+    for (const t of this.towers) {
+      if (!t.alive || t.owner !== owner) continue;
+      const d = (t.x - x) ** 2 + (t.y - y) ** 2;
+      if (d <= bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private empower(owner: PlayerId, inst: CardInst, hand: number, tower: Tower) {
+    const cost = playCost(inst.card, false);
+    if (this.elixir[owner] < cost) return;
+    this.elixir[owner] = q(this.elixir[owner] - cost);
+    const gift = towerGift(inst.card);
+    if (CARDS[inst.card].kind === 'spell') {
+      tower.enchant = inst.card;
+      tower.enchantLeft = gift.seconds;
+    } else {
+      tower.garrison = inst.card;
+      tower.garrisonLeft = gift.seconds;
+    }
+    this.cycle(owner, hand);
+    this.events.push({ t: 'deploy', owner, card: inst.card, x: tower.x, y: tower.y, tier: inst.tier });
+    this.events.push({
+      t: 'quip',
+      x: tower.x,
+      y: tower.y - 28,
+      text: CARDS[inst.card].kind === 'spell' ? 'Tower enchanted!' : 'Tower garrisoned!',
+    });
   }
 
   private spawn(owner: PlayerId, inst: CardInst, x: number, y: number) {
@@ -631,6 +684,13 @@ export class Sim {
   private chargeRook(u: Unit) {
     const dir = u.owner === 0 ? -1 : 1;
     const speed = 128;
+    const ahead = u.y + dir * 24;
+    const wetAhead = ahead < RIVER_Y1 && ahead > RIVER_Y0;
+    const offBridge = Math.min(Math.abs(u.x - LANE_X[0]), Math.abs(u.x - LANE_X[1])) > 18;
+    if ((wetAhead || (u.y > RIVER_Y1 && ahead < RIVER_Y0) || (u.y < RIVER_Y0 && ahead > RIVER_Y1)) && offBridge) {
+      const lane = Math.abs(u.x - LANE_X[0]) <= Math.abs(u.x - LANE_X[1]) ? LANE_X[0] : LANE_X[1];
+      u.x = q(u.x + Math.sign(lane - u.x) * Math.min(48 * DT, Math.abs(lane - u.x)));
+    }
     u.y = q(u.y + dir * speed * DT);
     u.chargeDist += speed * DT;
     u.aimX = u.x;
@@ -735,16 +795,7 @@ export class Sim {
       this.strikeTower(u, far);
       return;
     }
-    const forward = u.owner === 0 ? -1 : 1;
-    let dx = Math.sign(far.x - u.x);
-    const dy = forward;
-    if (dx === 0) dx = u.x < ARENA_W / 2 ? 1 : -1;
-    const sp = u.speed * 0.82;
-    const nx = u.x + dx * sp * DT;
-    if (nx < 16 || nx > ARENA_W - 16) dx = -dx;
-    u.facing = dx >= 0 ? 1 : -1;
-    u.x = q(u.x + dx * sp * DT);
-    u.y = q(u.y + dy * sp * DT);
+    this.moveToward(u, far.x, far.y, u.speed * 0.82);
   }
 
   private updateQueen(u: Unit) {
@@ -808,9 +859,10 @@ export class Sim {
   }
 
   private updateWalker(u: Unit) {
+    const siege = u.card === 'catapult' || u.card === 'tomato' || u.card === 'rook';
     const ranged =
       u.card === 'archer' || u.card === 'clerk' || u.card === 'catapult' || u.card === 'queen' || u.card === 'turret' || u.card === 'tomato';
-    const foe = this.nearestEnemy(u, ranged ? u.range : 136);
+    const foe = this.nearestEnemy(u, siege ? 26 : ranged ? u.range : 136);
     if (foe && Math.hypot(foe.x - u.x, foe.y - u.y) <= u.range) {
       if (ranged && Math.hypot(foe.x - u.x, foe.y - u.y) < 42) {
         const back = u.owner === 0 ? 1 : -1;
@@ -828,15 +880,58 @@ export class Sim {
     this.moveToward(u, tower.x, tower.y, u.speed);
   }
 
+  /** Cross the river on a bridge, and slide around bodies instead of stacking. */
   private moveToward(u: Unit, x: number, y: number, speed: number) {
-    const dx = x - u.x;
-    const dy = y - u.y;
+    if (speed <= 0) return;
+    const via = this.viaBridge(u.x, u.y, x, y);
+    const dx = via.x - u.x;
+    const dy = via.y - u.y;
     const d = Math.hypot(dx, dy);
     if (d < 1) return;
     u.facing = dx >= 0 ? 1 : -1;
     const pace = (u.haste > 0 ? speed * 1.35 : speed) * (u.slow > 0 ? 0.5 : 1);
-    u.x = q(u.x + (dx / d) * pace * DT);
-    u.y = q(u.y + (dy / d) * pace * DT);
+    let nx = u.x + (dx / d) * pace * DT;
+    let ny = u.y + (dy / d) * pace * DT;
+    if (this.bodyBlocks(u, nx, ny)) {
+      const px = -dy / d;
+      const py = dx / d;
+      const leftX = nx + px * 16;
+      const leftY = ny + py * 16;
+      const rightX = nx - px * 16;
+      const rightY = ny - py * 16;
+      const leftD = (leftX - x) ** 2 + (leftY - y) ** 2;
+      const rightD = (rightX - x) ** 2 + (rightY - y) ** 2;
+      const useLeft = leftD <= rightD;
+      const sx = useLeft ? leftX : rightX;
+      const sy = useLeft ? leftY : rightY;
+      if (!this.bodyBlocks(u, sx, sy)) {
+        nx = sx;
+        ny = sy;
+      }
+    }
+    u.x = q(clamp(nx, u.radius, ARENA_W - u.radius));
+    u.y = q(clamp(ny, u.radius, ARENA_H - u.radius));
+  }
+
+  private viaBridge(x0: number, y0: number, x1: number, y1: number): { x: number; y: number } {
+    const north = (y: number) => y < RIVER_Y0;
+    const south = (y: number) => y > RIVER_Y1;
+    const wet = (y: number) => y >= RIVER_Y0 && y <= RIVER_Y1;
+    const crosses = (north(y0) && south(y1)) || (south(y0) && north(y1)) || wet(y0) || wet(y1);
+    if (!crosses) return { x: x1, y: y1 };
+    const lane = Math.abs(x0 - LANE_X[0]) <= Math.abs(x0 - LANE_X[1]) ? LANE_X[0] : LANE_X[1];
+    if (wet(y0)) return { x: lane, y: y1 < y0 ? RIVER_Y0 - 16 : RIVER_Y1 + 16 };
+    if (Math.abs(x0 - lane) > 14) return { x: lane, y: south(y0) ? RIVER_Y1 + 16 : RIVER_Y0 - 16 };
+    return { x: lane, y: north(y1) || y1 < y0 ? RIVER_Y0 - 16 : RIVER_Y1 + 16 };
+  }
+
+  private bodyBlocks(u: Unit, x: number, y: number): boolean {
+    for (const o of this.units) {
+      if (!o.alive || o.uid === u.uid) continue;
+      const min = u.radius + o.radius - 4;
+      if ((o.x - x) ** 2 + (o.y - y) ** 2 < min * min) return true;
+    }
+    return false;
   }
 
   private nearestEnemy(u: Unit, rad: number): Unit | null {
@@ -966,6 +1061,10 @@ export class Sim {
         gravity: g,
         splash: 30,
         alive: true,
+        slow: 0,
+        stun: 0,
+        heal: 0,
+        haste: 0,
       });
       return;
     }
@@ -989,6 +1088,10 @@ export class Sim {
       gravity: 0,
       splash: 0,
       alive: true,
+      slow: 0,
+      stun: 0,
+      heal: 0,
+      haste: 0,
     });
   }
 
@@ -1030,17 +1133,26 @@ export class Sim {
     if (p.splash > 0) {
       for (const u of this.units) {
         if (!u.alive || u.owner === p.owner) continue;
-        if (Math.hypot(u.x - x, u.y - y) <= p.splash) this.hurtUnit(u, p.dmg);
+        if (Math.hypot(u.x - x, u.y - y) <= p.splash) {
+          this.hurtUnit(u, p.dmg);
+          if (p.slow > 0) u.slow = Math.max(u.slow, p.slow);
+          if (p.stun > 0) u.stun = Math.max(u.stun, p.stun);
+        }
       }
       for (const t of this.towers) {
         if (!t.alive || t.owner === p.owner) continue;
         if (Math.hypot(t.x - x, t.y - y) <= p.splash + 16) this.hurtTower(t, p.dmg);
+      }
+      if (p.heal > 0 || p.haste > 0) {
+        const any = this.units.find((o) => o.alive);
+        if (any) this.rideShot({ ...p, slow: 0, stun: 0 }, any, x, y);
       }
       return;
     }
     const u = this.units.find((o) => o.uid === p.target && o.alive);
     if (u) {
       this.hurtUnit(u, p.dmg);
+      this.rideShot(p, u, x, y);
       return;
     }
     const t = this.towers.find((o) => o.uid === p.target && o.alive);
@@ -1058,6 +1170,14 @@ export class Sim {
         );
         if (princessDead || near || t.hp < t.maxHp) t.awake = true;
       }
+      if (t.garrisonLeft > 0) {
+        t.garrisonLeft = q(t.garrisonLeft - DT);
+        if (t.garrisonLeft <= 0) t.garrison = '';
+      }
+      if (t.enchantLeft > 0) {
+        t.enchantLeft = q(t.enchantLeft - DT);
+        if (t.enchantLeft <= 0) t.enchant = '';
+      }
       if (!t.awake) continue;
       t.cd = q(t.cd - DT);
       if (t.cd > 0) continue;
@@ -1072,7 +1192,8 @@ export class Sim {
         }
       }
       if (!best) continue;
-      t.cd = t.period;
+      const gift = this.towerShotGift(t);
+      t.cd = q(t.period * gift.period);
       const dx = best.x - t.x;
       const dy = best.y - (t.y - 16);
       const dist = Math.hypot(dx, dy) || 1;
@@ -1086,7 +1207,7 @@ export class Sim {
         py: t.y - 18,
         vx: (dx / dist) * speed,
         vy: (dy / dist) * speed,
-        dmg: t.dmg,
+        dmg: t.dmg + gift.dmg,
         kind: 'arrow',
         target: best.uid,
         tx: best.x,
@@ -1094,9 +1215,55 @@ export class Sim {
         age: 0,
         land: 1.5,
         gravity: 0,
-        splash: 0,
+        splash: gift.splash,
         alive: true,
+        slow: gift.slow,
+        stun: gift.stun,
+        heal: gift.heal,
+        haste: gift.haste,
       });
+    }
+  }
+
+  private towerShotGift(t: Tower) {
+    const blank = { dmg: 0, slow: 0, splash: 0, heal: 0, stun: 0, haste: 0, period: 1 };
+    const add = (id: CardId | '') => {
+      if (!id) return;
+      const g = towerGift(id);
+      blank.dmg += g.dmg;
+      blank.slow = Math.max(blank.slow, g.slow);
+      blank.splash = Math.max(blank.splash, g.splash);
+      blank.heal = Math.max(blank.heal, g.heal);
+      blank.stun = Math.max(blank.stun, g.stun);
+      blank.haste = Math.max(blank.haste, g.haste);
+      blank.period *= g.period;
+    };
+    if (t.garrisonLeft > 0) add(t.garrison);
+    if (t.enchantLeft > 0) add(t.enchant);
+    return blank;
+  }
+
+  private rideShot(p: Proj, u: Unit, x: number, y: number) {
+    if (p.slow > 0) u.slow = Math.max(u.slow, p.slow);
+    if (p.stun > 0) u.stun = Math.max(u.stun, p.stun);
+    if (p.heal > 0) {
+      let best: Unit | null = null;
+      let bestD = 70 * 70;
+      for (const o of this.units) {
+        if (!o.alive || o.owner !== p.owner) continue;
+        const d = (o.x - x) ** 2 + (o.y - y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = o;
+        }
+      }
+      if (best) best.hp = q(Math.min(best.maxHp, best.hp + p.heal));
+    }
+    if (p.haste > 0) {
+      for (const o of this.units) {
+        if (!o.alive || o.owner !== p.owner) continue;
+        if ((o.x - x) ** 2 + (o.y - y) ** 2 <= 64 * 64) o.haste = Math.max(o.haste, p.haste);
+      }
     }
   }
 
@@ -1107,20 +1274,25 @@ export class Sim {
       if (!a.alive || a.hopT > 0) continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
-        if (!b.alive || a.owner !== b.owner || b.hopT > 0) continue;
+        if (!b.alive || b.hopT > 0 || (a.speed <= 0 && b.speed <= 0)) continue;
+        const friends = a.owner === b.owner;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const min = a.radius + b.radius - 2;
         const d2 = dx * dx + dy * dy;
         if (d2 >= min * min || d2 < 0.01) continue;
         const d = Math.sqrt(d2);
-        const push = (min - d) * 0.35;
+        const push = (min - d) * (friends ? 0.35 : 0.2);
         const nx = dx / d;
         const ny = dy / d;
-        a.x = q(clamp(a.x - nx * push, a.radius, ARENA_W - a.radius));
-        a.y = q(clamp(a.y - ny * push, a.radius, ARENA_H - a.radius));
-        b.x = q(clamp(b.x + nx * push, b.radius, ARENA_W - b.radius));
-        b.y = q(clamp(b.y + ny * push, b.radius, ARENA_H - b.radius));
+        if (a.speed > 0) {
+          a.x = q(clamp(a.x - nx * push, a.radius, ARENA_W - a.radius));
+          a.y = q(clamp(a.y - ny * push, a.radius, ARENA_H - a.radius));
+        }
+        if (b.speed > 0) {
+          b.x = q(clamp(b.x + nx * push, b.radius, ARENA_W - b.radius));
+          b.y = q(clamp(b.y + ny * push, b.radius, ARENA_H - b.radius));
+        }
       }
     }
   }
@@ -1139,7 +1311,8 @@ export class Sim {
 
   private hurtTower(t: Tower, dmg: number) {
     if (!t.alive) return;
-    t.hp = q(t.hp - dmg);
+    const armored = t.garrison === 'fence' || t.garrison === 'briar' || t.garrison === 'beetle';
+    t.hp = q(t.hp - (armored && t.garrisonLeft > 0 ? dmg * 0.75 : dmg));
     t.hitFlash = 0.1;
     t.awake = true;
     this.events.push({ t: 'towerHit', x: t.x, y: t.y, owner: t.owner });
@@ -1209,7 +1382,13 @@ export class Sim {
     mix(this.rng);
     mix(this.favLane[0]);
     mix(this.favLane[1]);
-    for (const t of this.towers) mix(Math.round(t.hp));
+    for (const t of this.towers) {
+      mix(Math.round(t.hp));
+      for (const ch of t.garrison) mix(ch.charCodeAt(0));
+      mix(Math.round(t.garrisonLeft * 10));
+      for (const ch of t.enchant) mix(ch.charCodeAt(0));
+      mix(Math.round(t.enchantLeft * 10));
+    }
     for (const u of this.units) {
       mix(u.uid);
       mix(Math.round(u.x));

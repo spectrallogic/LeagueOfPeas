@@ -37,7 +37,8 @@ export class PeaLink {
   private seen = new Set<number>();
 
   debugLine(): string {
-    const pipe = this.conn?.open ? `webrtc+${this.relayLabel || 'relay'}` : `relay ${this.relayLabel || 'relay'}`;
+    const relay = this.relayLabel || 'relay';
+    const pipe = this.conn?.open ? `webrtc+${relay}` : relay === 'relay' ? 'relay' : `relay ${relay}`;
     return `${pipe} / host ${this.hostState} / ${this.lastError || 'ok'}`;
   }
 
