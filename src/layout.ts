@@ -76,7 +76,9 @@ export const MATCH = {
   rival: { x: 328, y: 2, w: 58, h: 36 },
   next: { x: 6, y: 656, w: 50, h: 88 },
   elixir: { x: 8, y: 778, w: 374, h: 32 },
-  retry: { x: 48, y: 360, w: 294, h: 48 },
+  retry: { x: 48, y: 390, w: 294, h: 48 },
+  banner: { x: 16, y: 336, w: 358, h: 36 },
+  status: { x: 40, y: 600, w: 310, h: 32 },
 };
 
 export function handSlot(i: number): Rect {

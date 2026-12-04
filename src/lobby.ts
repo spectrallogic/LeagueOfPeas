@@ -1,4 +1,5 @@
 import mqtt, { type MqttClient } from 'mqtt';
+import { freshClientId } from './relay';
 
 const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
 const TOPIC = 'leagueofpeas/lobby';
@@ -67,7 +68,7 @@ export class PeaLobby {
     this.cancel();
     this.stopped = false;
     this.paired = false;
-    this.id = `q${Math.random().toString(36).slice(2, 12)}`;
+    this.id = freshClientId('q');
     const started = Date.now();
     this.began = started;
     return new Promise((resolve) => {
@@ -82,9 +83,11 @@ export class PeaLobby {
         const client = mqtt.connect(BROKERS[index], {
           clientId: this.id,
           clean: true,
-          reconnectPeriod: 2000,
+          reconnectPeriod: 1500,
           connectTimeout: 8000,
+          keepalive: 20,
           protocolVersion: 4,
+          queueQoSZero: false,
         });
         this.client = client;
         let up = false;
@@ -95,9 +98,11 @@ export class PeaLobby {
           if (this.client === client) this.client = null;
           attempt(index + 1);
         };
-        client.on('error', fail);
+        client.on('error', () => {
+          if (!up) fail();
+        });
         client.on('connect', () => {
-          client.subscribe(TOPIC, { qos: 0 }, (err) => {
+          client.subscribe(TOPIC, { qos: 1 }, (err) => {
             if (err) {
               fail();
               return;
@@ -192,7 +197,7 @@ export class PeaLobby {
       done?.();
       return;
     }
-    this.client.publish(TOPIC, JSON.stringify({ from: this.id, msg }), { qos: 0 }, () => done?.());
+    this.client.publish(TOPIC, JSON.stringify({ from: this.id, msg }), { qos: 1, retain: false }, () => done?.());
   }
 
   private finish(pair: Pair | null) {

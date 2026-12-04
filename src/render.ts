@@ -91,6 +91,9 @@ export interface FrameModel {
   xp: number;
   cardSheet: boolean;
   spendable: number;
+  build: string;
+  debugOpen: boolean;
+  debugLines: string[];
 }
 
 export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -107,6 +110,17 @@ export function render(ctx: CanvasRenderingContext2D, m: FrameModel) {
     panel(ctx, { x: 36, y: 800, w: 318, h: 32 }, '#1b3024', '#ffc857');
     drawText(ctx, m.toast, VW / 2, 808, 1, '#f4fff6', 'center', false);
   }
+  if (m.debugOpen) drawDebug(ctx, m);
+}
+
+function drawDebug(ctx: CanvasRenderingContext2D, m: FrameModel) {
+  const lines = m.debugLines.length ? m.debugLines : [`BUILD ${m.build}`];
+  const h = 16 + lines.length * 14;
+  panel(ctx, { x: 12, y: 44, w: VW - 24, h }, '#07140c', '#ffc857');
+  drawText(ctx, 'LINK', 24, 50, 1, '#ffc857');
+  lines.forEach((line, i) => {
+    drawText(ctx, line, 24, 68 + i * 14, 1, '#f4fff6');
+  });
 }
 
 function drawTitle(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -143,6 +157,7 @@ function drawTitle(ctx: CanvasRenderingContext2D, m: FrameModel) {
   button(ctx, TITLE.mute, m.muted ? 'OFF' : 'SFX', 'ghost', 1);
   drawText(ctx, 'TWO PHONES. ONE GARDEN.', VW / 2, 758, 1, '#8fb89a', 'center');
   drawText(ctx, `LV ${m.level}  ${m.xp % XP_PER_LEVEL}/${XP_PER_LEVEL} XP`, VW / 2, 786, 1, '#ffc857', 'center');
+  drawText(ctx, `BUILD ${m.build}`, VW / 2, 812, 1, '#d8ffe6', 'center');
 }
 
 function drawHelp(ctx: CanvasRenderingContext2D, m: FrameModel) {
@@ -430,11 +445,12 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
     drawText(ctx, m.caption, VW / 2, 250, 4, '#ffc857', 'center');
   }
   if (m.waiting || m.linkStalled) {
-    drawText(ctx, m.linkStalled ? 'NO LINK YET' : 'WAITING ON THE LINK', VW / 2, 300, 2, '#ffc857', 'center');
-    if (m.status) drawText(ctx, m.status, VW / 2, 328, 1, '#d8ffe6', 'center');
+    drawText(ctx, m.linkStalled ? 'NO LINK YET' : 'WAITING ON THE LINK', VW / 2, 348, 2, '#ffc857', 'center');
+    if (m.status) drawText(ctx, m.status, VW / 2, 372, 1, '#d8ffe6', 'center');
   }
   if (m.linkStalled) button(ctx, MATCH.retry, 'RETRY', 'go');
-  if (m.debug) drawText(ctx, m.debug.split('/')[0].trim(), VW / 2, 618, 1, '#d8ffe6', 'center');
+  const pipe = m.debug ? m.debug.split('/')[0].trim() : '';
+  drawText(ctx, `${pipe} ${m.build}`.trim(), VW / 2, 618, 1, '#d8ffe6', 'center');
   if (sim.phase === 'countdown') {
     const n = Math.ceil(sim.countdown);
     drawText(ctx, n > 0 ? String(n) : 'GO', VW / 2, 280, 8, '#f4fff6', 'center');
