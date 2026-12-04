@@ -3,7 +3,7 @@ import type { NetMsg } from './session';
 import { explainPeerError, iceConfig } from './room';
 import { PeaRelay } from './relay';
 
-const WEBRTC_MS = 5000;
+const WEBRTC_MS = 3000;
 
 export type HostState = 'wait' | 'yes' | 'no';
 export type TransportName = 'webrtc' | 'relay' | 'none';
@@ -35,10 +35,12 @@ export class PeaLink {
 
   private seq = 1;
   private seen = new Set<number>();
+  /** Game traffic stays on the relay until a ping proves the data channel. */
+  private webrtcLive = false;
 
   debugLine(): string {
     const relay = this.relayLabel || 'relay';
-    const pipe = this.conn?.open ? `webrtc+${relay}` : relay === 'relay' ? 'relay' : `relay ${relay}`;
+    const pipe = this.webrtcLive && this.conn?.open ? `webrtc+${relay}` : relay === 'relay' ? 'relay' : `relay ${relay}`;
     return `${pipe} / host ${this.hostState} / ${this.lastError || 'ok'}`;
   }
 
@@ -77,6 +79,7 @@ export class PeaLink {
 
   private deliver(msg: NetMsg & { n?: number }, _via: 'webrtc' | 'relay') {
     if (msg.t === 'ping') {
+      this.webrtcLive = true;
       this.hostState = 'yes';
       this.lastError = '';
       return;
@@ -95,11 +98,11 @@ export class PeaLink {
   send(msg: NetMsg) {
     const body = { ...msg, n: this.seq++ } as unknown as NetMsg;
     this.relay.send(body);
-    if (this.conn?.open) {
+    if (this.webrtcLive && this.conn?.open) {
       try {
         this.conn.send(body);
       } catch {
-        /* the relay copy still moves */
+        this.webrtcLive = false;
       }
     }
   }
@@ -152,8 +155,13 @@ export class PeaLink {
       };
       const timer = window.setTimeout(() => {
         this.wantBroker = false;
+        if (this.webrtcLive) {
+          done(true);
+          return;
+        }
+        this.dropPeer();
         if (this.hostState === 'wait') this.hostState = 'yes';
-        this.lastError = 'webrtc timed out';
+        this.lastError = 'webrtc missed, relay on';
         this.refresh();
         done(false);
       }, WEBRTC_MS);
@@ -202,6 +210,7 @@ export class PeaLink {
       if (!data || typeof data !== 'object') return;
       const body = data as NetMsg;
       if (body.t === 'ping') {
+        this.webrtcLive = true;
         this.hostState = 'yes';
         this.lastError = '';
         done(true);
@@ -299,6 +308,7 @@ export class PeaLink {
   private dropPeer() {
     document.removeEventListener('visibilitychange', this.vis);
     this.wantBroker = false;
+    this.webrtcLive = false;
     const peer = this.peer;
     this.peer = null;
     this.conn = null;

@@ -261,7 +261,32 @@ function testSheets() {
   assert(lo.includes('units/soldier.png') && !lo.includes('units_hd/soldier@2x.png'), 'low dpr uses the 64px strip');
 }
 
-function main() {
+async function testLossyLockstep() {
+  const a = new Sim(99, DEFAULT_DECK, DEFAULT_DECK, [], 3);
+  const b = new Sim(99, DEFAULT_DECK, DEFAULT_DECK, [], 3);
+  const toA: NetMsg[] = [];
+  const toB: NetMsg[] = [];
+  let n = 0;
+  const sa = new Session(a, 0, (m) => {
+    n++;
+    if (n % 4 !== 0) toB.push(m);
+  });
+  const sb = new Session(b, 1, (m) => {
+    n++;
+    if (n % 4 !== 0) toA.push(m);
+  });
+  for (let i = 0; i < 25; i++) {
+    while (toA.length) sa.onMsg(toA.shift()!);
+    while (toB.length) sb.onMsg(toB.shift()!);
+    sa.update(0.05);
+    sb.update(0.05);
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  assert(a.tick > 20 && b.tick > 20, `lossy lockstep stalled at ${a.tick}/${b.tick}`);
+  assert(Math.abs(a.tick - b.tick) <= 8, `peers drifted ${a.tick} ${b.tick}`);
+}
+
+async function main() {
   testRooms();
   testSheets();
   testPlainDeterminism();
@@ -269,8 +294,9 @@ function main() {
   testKnightAndRook();
   testSnapRoundtrip();
   testLockstep();
+  await testLossyLockstep();
   testAiMatch();
   console.log('selftest ok');
 }
 
-main();
+void main();

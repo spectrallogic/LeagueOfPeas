@@ -81,6 +81,7 @@ export interface FrameModel {
   joinAuto: boolean;
   joinFailed: boolean;
   waiting: boolean;
+  linkStalled: boolean;
   deckScroll: number;
   face: string;
   rivalFace: string;
@@ -428,7 +429,11 @@ function drawMatch(ctx: CanvasRenderingContext2D, m: FrameModel) {
   if (m.caption) {
     drawText(ctx, m.caption, VW / 2, 250, 4, '#ffc857', 'center');
   }
-  if (m.waiting) drawText(ctx, 'WAITING ON THE LINK', VW / 2, 300, 2, '#ffc857', 'center');
+  if (m.waiting || m.linkStalled) {
+    drawText(ctx, m.linkStalled ? 'NO LINK YET' : 'WAITING ON THE LINK', VW / 2, 300, 2, '#ffc857', 'center');
+    if (m.status) drawText(ctx, m.status, VW / 2, 328, 1, '#d8ffe6', 'center');
+  }
+  if (m.linkStalled) button(ctx, MATCH.retry, 'RETRY', 'go');
   if (m.debug) drawText(ctx, m.debug.split('/')[0].trim(), VW / 2, 618, 1, '#d8ffe6', 'center');
   if (sim.phase === 'countdown') {
     const n = Math.ceil(sim.countdown);
