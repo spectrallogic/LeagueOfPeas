@@ -1,5 +1,6 @@
 import './ai';
 import QRCode from 'qrcode';
+import { BUILD } from './build';
 import { CARDS, CARD_LIST, MERGE_RADIUS, PRESETS, STARTER_DECK, canAfford, playCost, sanitizeDeck, type CardId } from './cards';
 import { textWidth } from './font';
 import { AudioBus } from './audio';
@@ -118,7 +119,12 @@ export class Game {
   private startMsg: NetMsg | null = null;
   private startAcked = false;
   private quick = false;
+  linkRole: 'host' | 'guest' | '' = '';
   linkStalled = false;
+  debugOpen = false;
+  private movedTick = -1;
+  private movedAt = 0;
+  private linkTimer = 0;
 
   constructor() {
     this.muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -135,13 +141,17 @@ export class Game {
       this.saveDeck();
     });
     this.focus = this.deck[0] ?? 'soldier';
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.session?.resendHb(true);
+    });
     const saved = localStorage.getItem('lop-face');
     if (saved && (FACES as readonly string[]).includes(saved)) this.face = saved as (typeof FACES)[number];
   }
 
   start() {
     const loop = (t: number) => {
-      const dt = Math.min(0.05, (t - this.last) / 1000);
+      const cap = this.mode === 'mp' ? 0.25 : 0.05;
+      const dt = Math.min(cap, (t - this.last) / 1000);
       this.last = t;
       if (!(document.hidden && this.mode === 'ai')) this.update(dt);
       requestAnimationFrame(loop);
@@ -151,7 +161,7 @@ export class Game {
     this.hiddenTimer = window.setInterval(() => {
       if (document.hidden && this.mode === 'mp' && this.session) {
         const now = performance.now();
-        const dt = Math.min(0.25, (now - this.last) / 1000);
+        const dt = Math.min(1, (now - this.last) / 1000);
         this.last = now;
         this.update(dt);
       }
@@ -161,17 +171,24 @@ export class Game {
   update(dt: number) {
     const now = performance.now() / 1000;
     if (this.session && this.sim && this.sim.phase !== 'end') {
-      const res = this.session.update(dt);
+      const hidden = document.hidden;
+      const res = this.session.update(dt, hidden ? 24 : 6);
       this.consume(res.events);
       this.netWait = res.waiting ? this.netWait + dt : 0;
-      if (this.sim.phase === 'countdown' && this.netWait > 10) {
+      // Stall is "the tick has not moved", not "a frame was waiting". A trickle of
+      // heartbeats used to reset a 10s timer forever, so Retry never appeared.
+      if (this.sim.tick !== this.movedTick) {
+        this.movedTick = this.sim.tick;
+        this.movedAt = performance.now();
+        this.linkStalled = false;
+        if (this.status.startsWith('Setting up') || this.status.startsWith('Link stalled') || this.status.startsWith('The other pea left')) {
+          this.status = '';
+        }
+      } else if (performance.now() - this.movedAt > 4000) {
         this.linkStalled = true;
-        this.status = 'Setting up the link failed. Tap retry.';
+        if (!this.status.startsWith('The other pea left')) this.status = 'Link stalled. Tap retry.';
       } else if (this.sim.phase === 'countdown' && res.waiting) {
         this.status = 'Setting up the link';
-      } else if (this.netWait === 0 && this.status.startsWith('Setting up')) {
-        this.status = '';
-        this.linkStalled = false;
       }
     } else if (this.sim && this.mode === 'ai' && this.sim.phase !== 'end') {
       this.netWait = 0;
@@ -264,6 +281,9 @@ export class Game {
       xp: this.profile.xp,
       cardSheet: this.cardSheet,
       spendable: this.spendable(),
+      build: BUILD,
+      debugOpen: this.debugOpen,
+      debugLines: this.debugLines(),
     });
   }
 
@@ -333,7 +353,10 @@ export class Game {
         this.quick = false;
         void this.createMatch();
       }
-      else if (hit(TITLE.join, x, y)) this.openJoin(false);
+      else if (hit(TITLE.join, x, y)) {
+        this.quick = false;
+        this.openJoin(false);
+      }
       else if (hit(TITLE.deck, x, y)) this.screen = 'deck';
       else if (this.pickFaceAt(x, y)) return;
       else if (hit(TITLE.help, x, y)) {
@@ -416,11 +439,15 @@ export class Game {
         return;
       }
       if (this.linkStalled && hit(MATCH.retry, x, y)) {
-        this.linkStalled = false;
-        this.netWait = 0;
-        if (this.quick) void this.findMatch();
-        else if (this.roomId) void this.join(this.roomId);
-        else this.leaveToMenu();
+        this.retryLink();
+        return;
+      }
+      if ((this.netWait > 0.45 || this.linkStalled) && hit(MATCH.banner, x, y)) {
+        this.debugOpen = !this.debugOpen;
+        return;
+      }
+      if (hit(MATCH.status, x, y)) {
+        this.debugOpen = !this.debugOpen;
         return;
       }
       if (this.sim?.phase === 'end') {
@@ -688,6 +715,7 @@ export class Game {
       return;
     }
     this.teardownNet();
+    this.linkRole = 'host';
     this.screen = 'lobby';
     this.qr = null;
     this.roomPretty = '';
@@ -748,6 +776,7 @@ export class Game {
       return;
     }
     this.roomId = id;
+    this.linkRole = 'guest';
     this.roomPretty = prettyCode(id);
     this.status = 'Connecting to the host...';
     this.joinAuto = true;
@@ -776,10 +805,19 @@ export class Game {
   private wire(link: PeaLink) {
     link.onMessage = (m) => this.onNet(m);
     link.onClose = () => this.onDisconnect();
+    link.onResub = () => this.flushLink();
     link.onStatus = (s) => {
       if (this.screen === 'match') return;
       this.status = s;
     };
+  }
+
+  private flushLink() {
+    this.session?.resendHb(true);
+    if (this.linkRole === 'guest' && !this.session && this.link) {
+      this.link.send({ t: 'hello', v: 1, deck: this.deck, avatar: this.face });
+    }
+    if (this.startMsg && !this.startAcked) this.link?.send(this.startMsg);
   }
 
   private onNet(m: NetMsg) {
@@ -820,6 +858,12 @@ export class Game {
       return;
     }
     if (m.t === 'bye') {
+      if (this.mode === 'mp' && this.sim && this.sim.phase !== 'end') {
+        this.linkStalled = true;
+        this.disconnected = false;
+        this.status = 'The other pea left. Tap retry.';
+        return;
+      }
       this.onDisconnect();
       return;
     }
@@ -845,7 +889,34 @@ export class Game {
     this.status = 'Setting up the link';
     this.linkStalled = false;
     this.netWait = 0;
+    this.movedTick = -1;
+    this.movedAt = performance.now();
+    this.armPump();
     this.say('GET READY');
+  }
+
+  private armPump() {
+    window.clearInterval(this.linkTimer);
+    this.linkTimer = window.setInterval(() => {
+      if (this.mode === 'mp' && this.session && this.sim && this.sim.phase !== 'end') this.session.resendHb();
+    }, 250);
+  }
+
+  private retryLink() {
+    const quick = this.quick;
+    const role = this.linkRole;
+    const room = this.roomId;
+    this.leaveToMenu();
+    if (quick) {
+      this.quick = true;
+      void this.findMatch();
+      return;
+    }
+    if (role === 'host' && room) {
+      void this.createMatch(room);
+      return;
+    }
+    if (room) this.openJoin(true, room);
   }
 
   private armHello() {
@@ -923,6 +994,7 @@ export class Game {
 
   private leaveToMenu() {
     this.searchGen++;
+    window.clearInterval(this.linkTimer);
     this.lobby?.cancel();
     this.lobby = null;
     window.clearInterval(this.helloTimer);
@@ -1126,6 +1198,21 @@ export class Game {
     await this.copyLink();
   }
 
+  private debugLines(): string[] {
+    const link = this.link;
+    const session = this.session;
+    const ago = link && link.lastRxAt > 0 ? `${((Date.now() - link.lastRxAt) / 1000).toFixed(1)}s` : 'never';
+    const pipe = link ? link.debugLine().split('/')[0].trim() : 'offline';
+    return [
+      `BUILD ${BUILD}`,
+      `PIPE ${pipe}`,
+      `BROKER ${link?.brokerState ?? 'off'} ${link?.brokerError || link?.lastError || 'ok'}`,
+      `RX ${ago} TICK ${link?.lastRxTick ?? -1}`,
+      `ME ${this.sim?.tick ?? -1} PEER ${session?.remoteThrough ?? -1}`,
+      `RESEND ${session?.hbResends ?? 0} HB ${session?.hbSends ?? 0} RX ${link?.rxCount ?? 0}`,
+    ];
+  }
+
   publish() {
     const sim = this.sim;
     window.__lop = {
@@ -1146,6 +1233,12 @@ export class Game {
       elixir: sim ? [sim.elixir[0], sim.elixir[1]] : [0, 0],
       deck: this.deck.length,
       debug: this.debug,
+      build: BUILD,
+      linkStalled: this.linkStalled,
+      broker: this.link?.brokerState ?? 'off',
+      meTick: sim?.tick ?? -1,
+      peerTick: this.session?.remoteThrough ?? -1,
+      resends: this.session?.hbResends ?? 0,
       rival: performance.now() / 1000 < this.rivalUntil ? this.rivalLine : '',
     };
   }

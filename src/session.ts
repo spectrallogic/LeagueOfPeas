@@ -1,13 +1,16 @@
 import { Sim, type Cmd, type GameEvent, type OwnedCmd, type Snap } from './sim';
 import type { PlayerId } from './world';
 
-export const INPUT_DELAY = 8;
+/** Commands apply this many ticks later. The window is also how long a lost heartbeat can be. */
+export const INPUT_DELAY = 16;
+const HB_MS = 200;
+const HB_GROW = 4;
 
 export type NetMsg =
   | { t: 'hello'; v: number; deck: string[]; avatar?: string }
   | { t: 'start'; v: number; seed: number; deck0: string[]; deck1: string[]; avatar0?: string; avatar1?: string }
   | { t: 'in'; tick: number; cmd: Cmd | null }
-  | { t: 'hb'; through: number }
+  | { t: 'hb'; through: number; ins?: { tick: number; cmd: Cmd }[]; hashTick?: number; h?: number }
   | { t: 'hash'; tick: number; h: number }
   | { t: 'snap'; state: Snap; inputs: { tick: number; owner: PlayerId; cmd: Cmd | null }[]; through: [number, number] }
   | { t: 'needSnap' }
@@ -18,9 +21,9 @@ export type NetMsg =
   | { t: 'started' };
 
 /**
- * Delay-lockstep. Each peer finalizes inputs INPUT_DELAY ticks ahead.
- * Heartbeats fill the gaps with null so the match never waits on silence.
- * The room host (player 0) sends a snapshot if hashes diverge.
+ * Delay-lockstep. Each heartbeat announces a window of inputs, not a single tick,
+ * and repeats that window a few times a second. One dropped packet no longer freezes
+ * the countdown, and a phone that backgrounds for a moment still has a buffer to play.
  */
 export class Session {
   localIn: (Cmd | null)[] = [];
@@ -32,6 +35,9 @@ export class Session {
   lastSnapAt = -999;
   ended = false;
   acc = 0;
+  hbSends = 0;
+  hbResends = 0;
+  private announced = -1;
   private lastHbAt = 0;
 
   constructor(
@@ -43,19 +49,39 @@ export class Session {
     this.resendHb(true);
   }
 
-  /** Heartbeats are re-sent so one dropped packet cannot freeze the countdown. */
+  /**
+   * Send the input window. Repeats the same `through` every HB_MS while the sim is
+   * waiting, and sends sooner once the window has grown, so a fast catch-up still publishes.
+   */
   resendHb(force = false) {
     const now = performance.now();
-    if (!force && now - this.lastHbAt < 150) return;
+    const through = Math.max(this.finalizedLocal, this.sim.tick + INPUT_DELAY - 1);
+    this.finalizedLocal = through;
+    const grown = through - this.announced;
+    const age = now - this.lastHbAt;
+    if (!force && grown < HB_GROW && age < HB_MS) return;
     this.lastHbAt = now;
-    this.emit({ t: 'hb', through: this.finalizedLocal });
+    if (through === this.announced) this.hbResends++;
+    this.announced = through;
+    this.hbSends++;
+    const ins: { tick: number; cmd: Cmd }[] = [];
+    for (let t = this.sim.tick; t <= through && ins.length < 32; t++) {
+      const cmd = this.localIn[t];
+      if (cmd) ins.push({ tick: t, cmd });
+    }
+    const hashTick = this.sim.tick;
+    const h = this.sim.hash();
+    this.hashes.set(hashTick, h);
+    this.emit({ t: 'hb', through, ins, hashTick, h });
   }
 
   schedule(cmd: Cmd) {
-    let tick = Math.max(this.sim.tick + INPUT_DELAY, this.finalizedLocal + 1);
+    let tick = Math.max(this.sim.tick + INPUT_DELAY, this.announced + 1, this.finalizedLocal + 1);
     while (this.localIn[tick]) tick++;
     this.localIn[tick] = cmd;
+    this.finalizedLocal = Math.max(this.finalizedLocal, tick);
     this.emit({ t: 'in', tick, cmd });
+    this.resendHb(true);
   }
 
   pendingCost(): number {
@@ -82,14 +108,25 @@ export class Session {
 
   onMsg(m: NetMsg) {
     if (m.t === 'in') {
-      if (m.tick >= this.sim.tick) this.remoteIn[m.tick] = m.cmd;
+      if (m.tick >= this.sim.tick && m.cmd) this.remoteIn[m.tick] = m.cmd;
       return;
     }
     if (m.t === 'hb') {
-      for (let t = this.remoteThrough + 1; t <= m.through; t++) {
+      const ins = m.ins ?? [];
+      for (const item of ins) {
+        if (!item || item.tick < this.sim.tick || !item.cmd) continue;
+        this.remoteIn[item.tick] = item.cmd;
+      }
+      let through = m.through | 0;
+      if (through > this.sim.tick + 120) through = this.sim.tick + 120;
+      for (let t = this.remoteThrough + 1; t <= through; t++) {
         if (this.remoteIn[t] === undefined) this.remoteIn[t] = null;
       }
-      this.remoteThrough = Math.max(this.remoteThrough, m.through);
+      if (through > this.remoteThrough) this.remoteThrough = through;
+      if (typeof m.hashTick === 'number' && typeof m.h === 'number') {
+        this.remoteHashes.set(m.hashTick, m.h);
+        this.compare(m.hashTick);
+      }
       return;
     }
     if (m.t === 'hash') {
@@ -106,13 +143,13 @@ export class Session {
     }
   }
 
-  update(dt: number): { events: GameEvent[]; waiting: boolean } {
+  update(dt: number, maxSteps = 6): { events: GameEvent[]; waiting: boolean } {
     if (this.sim.phase === 'end') {
       if (!this.ended) {
         this.ended = true;
         const through = this.sim.tick + INPUT_DELAY + 40;
         this.finalizedLocal = Math.max(this.finalizedLocal, through);
-        this.emit({ t: 'hb', through: this.finalizedLocal });
+        this.resendHb(true);
       }
       return { events: [], waiting: false };
     }
@@ -120,15 +157,10 @@ export class Session {
     const events: GameEvent[] = [];
     let steps = 0;
     let waiting = false;
-    if (this.sim.tick > this.remoteThrough) {
-      waiting = true;
-      this.resendHb();
-    }
-    while (this.acc >= 0.05 && steps < 6) {
+    while (this.acc >= 0.05 && steps < maxSteps) {
       const n = this.sim.tick;
       if (n > this.remoteThrough) {
         waiting = true;
-        this.resendHb();
         break;
       }
       const cmds: OwnedCmd[] = [];
@@ -140,16 +172,12 @@ export class Session {
       this.acc -= 0.05;
       steps++;
       const fin = this.sim.tick + INPUT_DELAY - 1;
-      if (fin > this.finalizedLocal) {
-        this.finalizedLocal = fin;
-        this.emit({ t: 'hb', through: fin });
-      }
+      if (fin > this.finalizedLocal) this.finalizedLocal = fin;
       this.hashes.set(this.sim.tick, this.sim.hash());
-      if (this.sim.tick % 10 === 0) {
-        this.emit({ t: 'hash', tick: this.sim.tick, h: this.hashes.get(this.sim.tick)! });
-      }
       this.compare(this.sim.tick);
     }
+    if (this.sim.tick > this.remoteThrough) waiting = true;
+    this.resendHb();
     return { events, waiting };
   }
 
@@ -188,6 +216,7 @@ export class Session {
     }
     this.finalizedLocal = m.through[this.me];
     this.remoteThrough = m.through[1 - this.me];
+    this.announced = this.finalizedLocal;
     this.acc = 0;
     this.hashes.clear();
   }

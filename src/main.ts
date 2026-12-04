@@ -1,3 +1,4 @@
+import { BUILD } from './build';
 import { drawText } from './font';
 import { Game } from './game';
 import { JOIN, VW, VH } from './layout';
@@ -127,7 +128,42 @@ function paint() {
   requestAnimationFrame(paint);
 }
 void preloadSheets();
+void keepFresh();
 requestAnimationFrame(paint);
+
+async function keepFresh() {
+  if (!import.meta.env.PROD) return;
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store' });
+    if (res.ok) {
+      const body = (await res.json()) as { build?: string };
+      const key = `lop-bust-${body.build ?? ''}`;
+      if (body.build && body.build !== BUILD && !sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        const url = new URL(location.href);
+        url.searchParams.set('v', body.build);
+        location.replace(url.toString());
+        return;
+      }
+    }
+  } catch {
+    /* offline */
+  }
+  if (!('serviceWorker' in navigator)) return;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded) return;
+    reloaded = true;
+    if (sessionStorage.getItem('lop-sw') === BUILD) return;
+    sessionStorage.setItem('lop-sw', BUILD);
+    location.reload();
+  });
+  try {
+    await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+  } catch {
+    /* private mode */
+  }
+}
 
 function drawLoading(ctx: CanvasRenderingContext2D) {
   const { done, total } = sheetProgress();
@@ -135,6 +171,7 @@ function drawLoading(ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = '#102216';
   ctx.fillRect(0, 0, VW, VH);
   drawText(ctx, 'LEAGUE OF PEAS', VW / 2, 300, 3, '#ffc857', 'center');
+  drawText(ctx, `BUILD ${BUILD}`, VW / 2, 470, 1, '#8fb89a', 'center');
   drawText(ctx, 'GROWING THE GARDEN', VW / 2, 360, 1, '#d8ffe6', 'center');
   ctx.fillStyle = '#1b4332';
   ctx.fillRect(48, 400, 294, 18);

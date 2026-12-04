@@ -5,7 +5,7 @@ import { parseManifest, parsePack, selectAssets } from './sheets';
 import { decideOffer, pairRoom, pickOffer } from './lobby';
 import { exportCode, importCode, isUnlocked, levelFor, unlockedCards } from './save';
 import { DT, Sim } from './sim';
-import { Session, type NetMsg } from './session';
+import { INPUT_DELAY, Session, type NetMsg } from './session';
 
 function assert(cond: unknown, msg: string) {
   if (!cond) throw new Error(msg);
@@ -261,29 +261,98 @@ function testSheets() {
   assert(lo.includes('units/soldier.png') && !lo.includes('units_hd/soldier@2x.png'), 'low dpr uses the 64px strip');
 }
 
-async function testLossyLockstep() {
+function deliver(a: Session, b: Session, toA: NetMsg[], toB: NetMsg[]) {
+  for (let g = 0; g < 80 && (toA.length || toB.length); g++) {
+    const m1 = toA.shift();
+    if (m1) a.onMsg(m1);
+    const m2 = toB.shift();
+    if (m2) b.onMsg(m2);
+  }
+}
+
+function testLossyLockstep() {
   const a = new Sim(99, DEFAULT_DECK, DEFAULT_DECK, [], 3);
   const b = new Sim(99, DEFAULT_DECK, DEFAULT_DECK, [], 3);
   const toA: NetMsg[] = [];
   const toB: NetMsg[] = [];
   let n = 0;
-  const sa = new Session(a, 0, (m) => {
+  const keep = (bag: NetMsg[], m: NetMsg) => {
     n++;
-    if (n % 4 !== 0) toB.push(m);
-  });
-  const sb = new Session(b, 1, (m) => {
-    n++;
-    if (n % 4 !== 0) toA.push(m);
-  });
-  for (let i = 0; i < 25; i++) {
-    while (toA.length) sa.onMsg(toA.shift()!);
-    while (toB.length) sb.onMsg(toB.shift()!);
+    if (n % 5 === 0) bag.push(m);
+  };
+  const sa = new Session(a, 0, (m) => keep(toB, m));
+  const sb = new Session(b, 1, (m) => keep(toA, m));
+  for (let i = 0; i < 50; i++) {
+    if (i % 3 === 0) {
+      sa.resendHb(true);
+      sb.resendHb(true);
+    }
+    deliver(sa, sb, toA, toB);
     sa.update(0.05);
     sb.update(0.05);
-    await new Promise((r) => setTimeout(r, 40));
   }
-  assert(a.tick > 20 && b.tick > 20, `lossy lockstep stalled at ${a.tick}/${b.tick}`);
-  assert(Math.abs(a.tick - b.tick) <= 8, `peers drifted ${a.tick} ${b.tick}`);
+  assert(a.tick > 30 && b.tick > 30, `lossy lockstep stalled at ${a.tick}/${b.tick}`);
+  assert(Math.abs(a.tick - b.tick) <= INPUT_DELAY, `peers drifted ${a.tick} ${b.tick}`);
+  assert(sa.hbSends < 80, `heartbeats still flooding ${sa.hbSends}`);
+}
+
+function testGapThenRecover() {
+  const toA: NetMsg[] = [];
+  const toB: NetMsg[] = [];
+  const sa = new Session(fresh(3), 0, (m) => toB.push(m));
+  const sb = new Session(fresh(3), 1, (m) => toA.push(m));
+  deliver(sa, sb, toA, toB);
+  for (let i = 0; i < 8; i++) {
+    sa.update(0.05);
+    sb.update(0.05);
+    deliver(sa, sb, toA, toB);
+  }
+  const moved = sa.sim.tick;
+  assert(moved > 4, `countdown did not move ${moved}`);
+  toA.length = 0;
+  toB.length = 0;
+  for (let i = 0; i < 40; i++) {
+    sa.update(0.05);
+    sb.update(0.05);
+  }
+  const stalled = sa.sim.tick;
+  assert(stalled < moved + INPUT_DELAY + 2, `blackout ran away to ${stalled} from ${moved}`);
+  deliver(sa, sb, toA, toB);
+  for (let i = 0; i < 20; i++) {
+    sa.resendHb(true);
+    sb.resendHb(true);
+    deliver(sa, sb, toA, toB);
+    sa.update(0.05);
+    sb.update(0.05);
+  }
+  assert(sa.sim.tick > stalled + 5 && sb.sim.tick > stalled + 5, `late window did not unstick ${sa.sim.tick}/${sb.sim.tick}`);
+  assert(sa.sim.hash() === sb.sim.hash(), 'hash after the gap');
+}
+
+function testHeartbeatCarriesDeploy() {
+  const toA: NetMsg[] = [];
+  const toB: NetMsg[] = [];
+  const sa = new Session(fresh(0), 0, (m) => {
+    if (m.t !== 'in') toB.push(m);
+  });
+  const sb = new Session(fresh(0), 1, (m) => {
+    if (m.t !== 'in') toA.push(m);
+  });
+  deliver(sa, sb, toA, toB);
+  for (let i = 0; i < 4; i++) {
+    sa.update(DT);
+    sb.update(DT);
+    deliver(sa, sb, toA, toB);
+  }
+  const idx = sa.sim.handIndex(0, 'soldier');
+  sa.schedule({ type: 'deploy', hand: idx, x: 100, y: 440 });
+  for (let i = 0; i < 40; i++) {
+    sa.update(DT);
+    sb.update(DT);
+    deliver(sa, sb, toA, toB);
+  }
+  assert(sa.sim.units.some((u) => u.card === 'soldier') && sb.sim.units.some((u) => u.card === 'soldier'), 'deploy rode the heartbeat');
+  assert(sa.sim.hash() === sb.sim.hash(), 'hash after heartbeat deploy');
 }
 
 async function main() {
@@ -294,7 +363,9 @@ async function main() {
   testKnightAndRook();
   testSnapRoundtrip();
   testLockstep();
-  await testLossyLockstep();
+  testLossyLockstep();
+  testGapThenRecover();
+  testHeartbeatCarriesDeploy();
   testAiMatch();
   console.log('selftest ok');
 }

@@ -20,6 +20,9 @@ export class PeaLink {
   onClose: () => void = () => {};
   onStatus: (s: string) => void = () => {};
   onBroker: () => void = () => {};
+  /** Fires after the relay socket drops and subscribes again. */
+  onResub: () => void = () => {};
+  lastRxTick = -1;
   transport: TransportName = 'none';
   hostState: HostState = 'wait';
   relayLabel = '';
@@ -41,12 +44,39 @@ export class PeaLink {
   debugLine(): string {
     const relay = this.relayLabel || 'relay';
     const pipe = this.webrtcLive && this.conn?.open ? `webrtc+${relay}` : relay === 'relay' ? 'relay' : `relay ${relay}`;
-    return `${pipe} / host ${this.hostState} / ${this.lastError || 'ok'}`;
+    return `${pipe} / ${this.relay.state} / host ${this.hostState} / ${this.lastError || this.relay.lastError || 'ok'}`;
+  }
+
+  get brokerState() {
+    return this.relay.state;
+  }
+
+  get rxCount() {
+    return this.relay.rxCount;
+  }
+
+  get txCount() {
+    return this.relay.txCount;
+  }
+
+  get lastRxAt() {
+    return this.relay.lastRxAt;
+  }
+
+  get brokerError() {
+    return this.relay.lastError;
+  }
+
+  private armRelay() {
+    this.relay.onUp = (fresh) => {
+      if (!fresh) this.onResub();
+    };
   }
 
   async host(id: string): Promise<string> {
     this.role = 'host';
     this.transport = 'relay';
+    this.armRelay();
     await this.relay.connect(id, (msg) => this.deliver(msg, 'relay'));
     this.relayLabel = this.relay.label;
     try {
@@ -65,6 +95,7 @@ export class PeaLink {
   async join(id: string): Promise<void> {
     this.role = 'guest';
     this.onStatus('Connecting to the host...');
+    this.armRelay();
     await this.relay.connect(id, (msg) => this.deliver(msg, 'relay'));
     this.relayLabel = this.relay.label;
     this.transport = 'relay';
@@ -84,6 +115,8 @@ export class PeaLink {
       this.lastError = '';
       return;
     }
+    if (msg.t === 'hb') this.lastRxTick = msg.through;
+    else if (msg.t === 'in') this.lastRxTick = msg.tick;
     if (typeof msg.n === 'number') {
       if (this.seen.has(msg.n)) return;
       this.seen.add(msg.n);
