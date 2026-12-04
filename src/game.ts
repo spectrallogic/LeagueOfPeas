@@ -114,6 +114,11 @@ export class Game {
   rewarded = false;
   private lobby: PeaLobby | null = null;
   private searchGen = 0;
+  private helloTimer = 0;
+  private startMsg: NetMsg | null = null;
+  private startAcked = false;
+  private quick = false;
+  linkStalled = false;
 
   constructor() {
     this.muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -159,6 +164,15 @@ export class Game {
       const res = this.session.update(dt);
       this.consume(res.events);
       this.netWait = res.waiting ? this.netWait + dt : 0;
+      if (this.sim.phase === 'countdown' && this.netWait > 10) {
+        this.linkStalled = true;
+        this.status = 'Setting up the link failed. Tap retry.';
+      } else if (this.sim.phase === 'countdown' && res.waiting) {
+        this.status = 'Setting up the link';
+      } else if (this.netWait === 0 && this.status.startsWith('Setting up')) {
+        this.status = '';
+        this.linkStalled = false;
+      }
     } else if (this.sim && this.mode === 'ai' && this.sim.phase !== 'end') {
       this.netWait = 0;
       this.acc += dt;
@@ -240,6 +254,7 @@ export class Game {
       joinAuto: this.joinAuto,
       joinFailed: this.joinFailed,
       waiting: this.netWait > 0.45,
+      linkStalled: this.linkStalled,
       deckScroll: this.deckScroll,
       face: this.face,
       rivalFace: this.mode === 'ai' ? 'cpu' : this.rivalFace,
@@ -311,8 +326,13 @@ export class Game {
     }
     if (this.screen === 'title') {
       if (hit(TITLE.battle, x, y)) this.startAi();
-      else if (hit(TITLE.find, x, y)) void this.findMatch();
-      else if (hit(TITLE.host, x, y)) void this.createMatch();
+      else if (hit(TITLE.find, x, y)) {
+        this.quick = true;
+        void this.findMatch();
+      } else if (hit(TITLE.host, x, y)) {
+        this.quick = false;
+        void this.createMatch();
+      }
       else if (hit(TITLE.join, x, y)) this.openJoin(false);
       else if (hit(TITLE.deck, x, y)) this.screen = 'deck';
       else if (this.pickFaceAt(x, y)) return;
@@ -393,6 +413,14 @@ export class Game {
       }
       if (this.disconnected) {
         if (hit(END.menu, x, y)) this.leaveToMenu();
+        return;
+      }
+      if (this.linkStalled && hit(MATCH.retry, x, y)) {
+        this.linkStalled = false;
+        this.netWait = 0;
+        if (this.quick) void this.findMatch();
+        else if (this.roomId) void this.join(this.roomId);
+        else this.leaveToMenu();
         return;
       }
       if (this.sim?.phase === 'end') {
@@ -733,6 +761,7 @@ export class Game {
       await link.join(id);
       if (this.link !== link) return;
       link.send({ t: 'hello', v: 1, deck: this.deck, avatar: this.face });
+      this.armHello();
       this.status = 'Connected. Shuffling the pods...';
     } catch (err) {
       if (this.link !== link) return;
@@ -754,21 +783,31 @@ export class Game {
   }
 
   private onNet(m: NetMsg) {
-    if (m.t === 'hello' && m.v === 1 && this.screen === 'lobby') {
+    if (m.t === 'hello' && m.v === 1 && this.screen === 'lobby' && !this.session) {
       const seed = (Math.random() * 1e9) >>> 0;
       const deck1 = sanitizeDeck(m.deck);
       this.deck0 = [...this.deck];
       this.deck1 = deck1;
       this.rivalFace = cleanFace(m.avatar);
-      this.link?.send({ t: 'start', v: 1, seed, deck0: this.deck0, deck1, avatar0: this.face, avatar1: this.rivalFace });
+      this.startAcked = false;
+      this.startMsg = { t: 'start', v: 1, seed, deck0: this.deck0, deck1, avatar0: this.face, avatar1: this.rivalFace };
+      this.link?.send(this.startMsg);
+      this.armStart();
       this.beginMp(seed, 0);
       return;
     }
     if (m.t === 'start' && m.v === 1) {
+      this.link?.send({ t: 'started' });
+      if (this.session) return;
       this.deck0 = sanitizeDeck(m.deck0);
       this.deck1 = sanitizeDeck(m.deck1);
       this.rivalFace = cleanFace(m.avatar0);
       this.beginMp(m.seed >>> 0, 1);
+      return;
+    }
+    if (m.t === 'started') {
+      this.startAcked = true;
+      window.clearInterval(this.helloTimer);
       return;
     }
     if (m.t === 'rematch') {
@@ -803,8 +842,32 @@ export class Game {
     const pending = this.inbox.splice(0);
     for (const msg of pending) this.session.onMsg(msg);
     this.screen = 'match';
-    this.status = '';
+    this.status = 'Setting up the link';
+    this.linkStalled = false;
+    this.netWait = 0;
     this.say('GET READY');
+  }
+
+  private armHello() {
+    window.clearInterval(this.helloTimer);
+    this.helloTimer = window.setInterval(() => {
+      if (!this.link || this.screen === 'match' || this.session) {
+        window.clearInterval(this.helloTimer);
+        return;
+      }
+      this.link.send({ t: 'hello', v: 1, deck: this.deck, avatar: this.face });
+    }, 400);
+  }
+
+  private armStart() {
+    window.clearInterval(this.helloTimer);
+    this.helloTimer = window.setInterval(() => {
+      if (!this.link || !this.startMsg || this.startAcked) {
+        window.clearInterval(this.helloTimer);
+        return;
+      }
+      this.link.send(this.startMsg);
+    }, 400);
   }
 
   private requestRematch() {
@@ -862,6 +925,8 @@ export class Game {
     this.searchGen++;
     this.lobby?.cancel();
     this.lobby = null;
+    window.clearInterval(this.helloTimer);
+    this.startMsg = null;
     this.link?.send({ t: 'bye' });
     this.teardownNet();
     this.joinAuto = false;

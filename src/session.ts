@@ -14,7 +14,8 @@ export type NetMsg =
   | { t: 'rematch' }
   | { t: 'rematchGo'; seed: number }
   | { t: 'bye' }
-  | { t: 'ping' };
+  | { t: 'ping' }
+  | { t: 'started' };
 
 /**
  * Delay-lockstep. Each peer finalizes inputs INPUT_DELAY ticks ahead.
@@ -31,6 +32,7 @@ export class Session {
   lastSnapAt = -999;
   ended = false;
   acc = 0;
+  private lastHbAt = 0;
 
   constructor(
     public sim: Sim,
@@ -38,6 +40,14 @@ export class Session {
     private emit: (m: NetMsg) => void,
   ) {
     for (let t = 0; t < INPUT_DELAY; t++) this.localIn[t] = null;
+    this.resendHb(true);
+  }
+
+  /** Heartbeats are re-sent so one dropped packet cannot freeze the countdown. */
+  resendHb(force = false) {
+    const now = performance.now();
+    if (!force && now - this.lastHbAt < 150) return;
+    this.lastHbAt = now;
     this.emit({ t: 'hb', through: this.finalizedLocal });
   }
 
@@ -110,10 +120,15 @@ export class Session {
     const events: GameEvent[] = [];
     let steps = 0;
     let waiting = false;
+    if (this.sim.tick > this.remoteThrough) {
+      waiting = true;
+      this.resendHb();
+    }
     while (this.acc >= 0.05 && steps < 6) {
       const n = this.sim.tick;
       if (n > this.remoteThrough) {
         waiting = true;
+        this.resendHb();
         break;
       }
       const cmds: OwnedCmd[] = [];
