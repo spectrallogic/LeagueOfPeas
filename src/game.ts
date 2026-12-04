@@ -1,6 +1,6 @@
 import './ai';
 import QRCode from 'qrcode';
-import { CARDS, CARD_LIST, MERGE_RADIUS, PRESETS, STARTER_DECK, playCost, sanitizeDeck, type CardId } from './cards';
+import { CARDS, CARD_LIST, MERGE_RADIUS, PRESETS, STARTER_DECK, canAfford, playCost, sanitizeDeck, type CardId } from './cards';
 import { textWidth } from './font';
 import { AudioBus } from './audio';
 import {
@@ -23,6 +23,7 @@ import {
   handSlot,
   hit,
 } from './layout';
+import { PeaLobby } from './lobby';
 import { PeaLink } from './net';
 import { explainPeerError, isCompleteRoom, makeRoomId, normalizeRoom, prettyCode, roomUrl } from './room';
 import { render, type Bubble, type DragState, type Particle } from './render';
@@ -111,6 +112,8 @@ export class Game {
   profile: Profile = emptyProfile();
   cardSheet = false;
   rewarded = false;
+  private lobby: PeaLobby | null = null;
+  private searchGen = 0;
 
   constructor() {
     this.muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -245,6 +248,7 @@ export class Game {
       level: levelFor(this.profile.xp),
       xp: this.profile.xp,
       cardSheet: this.cardSheet,
+      spendable: this.spendable(),
     });
   }
 
@@ -307,6 +311,7 @@ export class Game {
     }
     if (this.screen === 'title') {
       if (hit(TITLE.battle, x, y)) this.startAi();
+      else if (hit(TITLE.find, x, y)) void this.findMatch();
       else if (hit(TITLE.host, x, y)) void this.createMatch();
       else if (hit(TITLE.join, x, y)) this.openJoin(false);
       else if (hit(TITLE.deck, x, y)) this.screen = 'deck';
@@ -526,12 +531,23 @@ export class Game {
     if (!hit(ARENA, x, y)) return;
     const local = { x: x - ARENA.x, y: y - ARENA.y };
     const simPt = flip(local.x, local.y, this.me);
+    const tower = sim.towers.find(
+      (t) => t.alive && t.owner === this.me && (t.x - simPt.x) ** 2 + (t.y - simPt.y) ** 2 <= 38 * 38,
+    );
+    if (tower) {
+      if (!canAfford(this.spendable(), playCost(card.card, false))) {
+        this.ping('Not enough elixir');
+        return;
+      }
+      this.issue({ type: 'deploy', hand: slot, x: tower.x, y: tower.y });
+      return;
+    }
     if (CARDS[card.card].kind !== 'spell') {
       for (const u of sim.units) {
         if (!u.alive || u.owner !== this.me || u.tier !== 1 || u.card !== card.card || card.tier !== 1) continue;
         const p = flip(u.x, u.y, this.me);
         if (Math.hypot(p.x - local.x, p.y - local.y) < MERGE_RADIUS) {
-          if (sim.elixir[this.me] < playCost(card.card, true)) {
+          if (!canAfford(this.spendable(), playCost(card.card, true))) {
             this.ping('Not enough elixir');
             return;
           }
@@ -545,7 +561,7 @@ export class Game {
       this.ping('Drop it on your half');
       return;
     }
-    if (sim.elixir[this.me] < playCost(card.card, false)) {
+    if (!canAfford(this.spendable(), playCost(card.card, false))) {
       this.ping('Not enough elixir');
       return;
     }
@@ -566,6 +582,10 @@ export class Game {
     }
     const local = { x: x - ARENA.x, y: y - ARENA.y };
     const simPt = flip(local.x, local.y, this.me);
+    const tower = this.sim.towers.some(
+      (t) => t.alive && t.owner === this.me && (t.x - simPt.x) ** 2 + (t.y - simPt.y) ** 2 <= 38 * 38,
+    );
+    if (tower) return true;
     return nearestLegal(this.me, card, simPt.x, simPt.y) !== null;
   }
 
@@ -598,7 +618,43 @@ export class Game {
     this.say('GET READY');
   }
 
-  async createMatch() {
+  async findMatch() {
+    if (this.deck.length !== 8) {
+      this.ping('Pick 8 peas first');
+      return;
+    }
+    this.teardownNet();
+    const gen = ++this.searchGen;
+    this.lobby?.cancel();
+    const lobby = new PeaLobby();
+    this.lobby = lobby;
+    this.screen = 'join';
+    this.joinAuto = true;
+    this.joinFailed = false;
+    this.roomPretty = '';
+    this.status = 'Searching for a match...';
+    const pair = await lobby.start((s) => {
+      if (this.searchGen === gen && this.screen === 'join') this.status = s;
+    });
+    if (this.searchGen !== gen) return;
+    this.lobby = null;
+    if (!pair) {
+      if (this.screen === 'join') this.leaveToMenu();
+      return;
+    }
+    if (pair.host) {
+      await this.createMatch(pair.room);
+      return;
+    }
+    for (let i = 0; i < 4; i++) {
+      if (this.searchGen !== gen) return;
+      await this.join(pair.room);
+      if ((this.screen as string) === 'match') return;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+
+  async createMatch(roomId?: string) {
     if (this.deck.length !== 8) {
       this.ping('Pick 8 peas first');
       return;
@@ -615,7 +671,7 @@ export class Game {
       if (this.screen === 'lobby' && this.roomId) this.status = 'Waiting for the other pea.';
     };
     try {
-      const requested = makeRoomId();
+      const requested = normalizeRoom(roomId || makeRoomId());
       const opened = normalizeRoom(await link.host(requested));
       if (this.link !== link) return;
       if (opened !== requested) {
@@ -692,6 +748,7 @@ export class Game {
     link.onMessage = (m) => this.onNet(m);
     link.onClose = () => this.onDisconnect();
     link.onStatus = (s) => {
+      if (this.screen === 'match') return;
       this.status = s;
     };
   }
@@ -781,7 +838,30 @@ export class Game {
     }
   }
 
+  private spendable(): number {
+    const sim = this.sim;
+    if (!sim) return 0;
+    let reserved = 0;
+    const cmds =
+      this.mode === 'mp' && this.session
+        ? this.session.queued().map((q) => q.cmd)
+        : this.localCmds.filter((c) => c.owner === this.me).map((c) => c.cmd);
+    for (const cmd of cmds) {
+      if (cmd.type !== 'deploy') continue;
+      const card = sim.hands[this.me][cmd.hand];
+      if (!card) continue;
+      const merging = sim.units.some(
+        (u) => u.alive && u.owner === this.me && u.tier === 1 && u.card === card.card && Math.hypot(u.x - cmd.x, u.y - cmd.y) < 8,
+      );
+      reserved += playCost(card.card, merging);
+    }
+    return Math.max(0, sim.elixir[this.me] - reserved);
+  }
+
   private leaveToMenu() {
+    this.searchGen++;
+    this.lobby?.cancel();
+    this.lobby = null;
     this.link?.send({ t: 'bye' });
     this.teardownNet();
     this.joinAuto = false;
